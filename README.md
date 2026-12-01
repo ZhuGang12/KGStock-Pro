@@ -1,0 +1,156 @@
+# KGStock-Pro
+
+面向 A 股的多 Agent 智能投研项目，包含两个模块、三个入口：
+
+- **analy** — 深入分析生成报告（7 分析师 → 多空辩论 → 交易决策 → 风控评估 → 最终决策的完整管线），入口 `kgstock-analy`（Streamlit Web UI）
+- **chat** — 对话式选股 Agent（用户对话 → LLM 调工具 → 全市场层层筛选/排序 → 报告导出 .md/.pdf），入口 `kgstock-chat`，含 `/win` 单票价格档预测与 `/full` 全面评估命令
+- **飞书遥控桥** — 手机在飞书上发指令、收回复与报告文件，入口 `kgstock-feishu`
+
+> ⚠️ 本项目输出由 AI 自动生成，仅供学习研究与技术演示，不构成任何投资建议。
+
+## 特性
+
+### analy 深入分析
+
+- **7 分析师 → 辩论决策管线**：市场（技术）/情绪/新闻/基本面 + A 股特化（政策、机构资金、解禁监控），随后多空辩论 → 交易员决策 → 风控三方辩论 → 组合经理终审；Web UI 侧栏可按模块分组勾选
+- **数据质量门控**：全部分析师报告先经硬检查 + LLM 复审，缺口写入报告头部告警
+- **历史复盘**：传入历史日期即可回放分析，数据层按时点截断，避免未来函数
+- **决策绩效统计**：`kgstock performance` 读取已结算决策计算方向正确率等指标，零 LLM 调用
+- **报告导出**：Markdown / PDF（容器与精简系统需中文字体）
+
+### chat 对话式选股
+
+- **全市场初筛 + 追问式收窄**：如「在所有 A 股中找出民营企业」→「再筛出市盈率低于 30、总市值 100~500 亿的」；全量命中存会话结果集，`refine_current` 继续筛选/排序
+- **单票深度明细**：概念板块 / 解禁明细 / 基本面等按代码追问
+- **`/win` 价格档预测**：对单只 A 股「今日剩余/下一交易日」期末价做 40 档等宽概率分布（跌停→涨停，统计近似模型）
+- **`/full` 全面评估**：一条命令跑完整 analy 管线 + 辩论决策（需回复确认，可能超 1 小时）
+- **分析师方向分析**：直接说「技术分析002008」，按方向复用 analy 的真分析师出报告
+- **本地文件工具集**：列目录/全文检索/读取/写入/精确编辑（写与编辑仅限项目内）
+- **报告导出** .md / .pdf，会话自动存档可 `/continue` 续跑
+
+### 飞书遥控桥（可选）
+
+- 私聊机器人发指令即执行，报告文件自动作为附件发回；支持语音输入（可选依赖）
+- 白名单 + 管理员审批制多用户准入；图形监控界面（侧栏配 LLM、开始/停止机器人、实时面板）
+
+## 数据源
+
+全部为直连公开接口，无第三方数据库依赖：
+
+| 来源 | 协议 | 数据 |
+|------|------|------|
+| mootdx | TCP 7709 | K线、财务快照、F10 文本 |
+| 腾讯财经 | HTTP | 实时估值、批量报价、日K备选 |
+| 东方财富 | HTTP | 龙虎榜、解禁、板块、机构持股、资金流、新闻 |
+| 新浪财经 | HTTP | K线历史、财报三表 |
+| 同花顺 | HTTP | EPS 一致预期、热股题材、行业榜兜底 |
+| 财联社 | HTTP | 全球财经快讯 |
+| 百度股市通 | HTTP | 概念板块归属 |
+
+## 安装
+
+要求 Python >= 3.10。
+
+```bash
+pip install -e .
+```
+
+可选依赖：
+
+```bash
+pip install -e ".[agentsdk]"   # Claude Pro/Max 订阅额度接入
+pip install -e ".[feishu]"     # 飞书遥控桥
+pip install -e ".[feishu-voice]"  # 飞书语音输入
+```
+
+## 配置
+
+复制 `.env.example` 为 `.env` 并填入所用供应商的 API key（OpenAI / Anthropic / DeepSeek / MiniMax / 智谱 / 通义 / OpenRouter 等，支持 OpenAI 兼容端点与 Azure）：
+
+```bash
+cp .env.example .env
+```
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `LLM_PROVIDER` | `openai` | 供应商：openai / anthropic / deepseek / minimax / azure / ollama 等 |
+| `DEEP_THINK_LLM` / `QUICK_THINK_LLM` | — | 深度/快速两档模型名 |
+| `LLM_TIMEOUT` | `1050` | 单次请求超时（秒） |
+| `BACKEND_URL` | — | 可选代理网关地址 |
+
+Web UI 侧栏也可直接配置连接参数，保存于本机。
+
+## 使用
+
+### analy Web UI
+
+```bash
+kgstock-analy
+```
+
+浏览器打开后在侧栏选择模型与目标股票（代码或中文名均可），勾选模块分组，一键生成完整投研报告；运行中可暂停/中止并续跑，历史任务可查看与继续。
+
+### chat 对话选股
+
+```bash
+kgstock-chat
+```
+
+斜杠命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `/help` | 显示帮助 |
+| `/clear` | 新会话（旧会话自动存档） |
+| `/session [n\|关键词]` | 列出/载入历史会话 |
+| `/continue` | 继续上次被中止的回合 |
+| `/export md\|pdf` | 导出整个聊天记录 |
+| `/win [代码或名称]` | 单票价格档预测（40 档，跌停→涨停） |
+| `/full <代码或名称>` | 全面评估：完整 analy 管线+辩论决策（需确认） |
+
+### 飞书遥控桥
+
+```bash
+pip install -e ".[feishu]"
+kgstock-feishu
+```
+
+在 `.env` 配置 `KGSTOCK_FS_APP_ID` / `KGSTOCK_FS_APP_SECRET`（飞书自建应用）与 `KGSTOCK_FS_ALLOWED_OPEN_ID`（留空为配对模式）。默认打开图形监控界面，`--no-gui` 走无头 CLI。同一应用仅允许一条长连接。
+
+### legacy CLI 与 Docker
+
+```bash
+kgstock              # 数据/分析工具的交互式入口
+docker compose up web          # Web UI（http://localhost:8501）
+docker compose run --rm kgstock
+```
+
+## 项目结构
+
+```
+KGStock-Pro/
+├── kgstock/            # 数据层与多 Agent 分析框架
+│   ├── dataflows/      #   A 股数据 vendor（直连 HTTP/TCP）
+│   ├── agents/         #   7 个分析师 + 辩论/风控/决策角色 + 质量门控
+│   ├── graph/          #   LangGraph 管线装配与运行
+│   └── llm_clients/    #   多供应商 LLM 客户端
+├── web/                # analy Web UI（kgstock-analy）
+├── chat/               # 对话式选股 Agent（kgstock-chat）
+│   └── bridge/         #   飞书遥控桥（kgstock-feishu）
+├── cli/                # legacy CLI 入口
+├── .streamlit/         # Streamlit 主题配置
+├── Dockerfile
+└── docker-compose.yml
+```
+
+## 版权与许可
+
+Copyright 2026 Zhu Gang (zhugang12@gmail.com)
+
+本项目基于 [Apache License 2.0](LICENSE) 发布。KGStock-Pro 衍生自
+[KGStock](https://github.com/ZhuGang12/KGStock)，上游为
+[TradingAgents-astock](https://github.com/simonlin1212/TradingAgents-astock)
+与 [TradingAgents](https://github.com/TauricResearch/TradingAgents)（均为
+Apache 2.0），上游署名见 [NOTICE](NOTICE)。
+
+本项目输出内容仅供学习研究与技术演示，不构成任何投资建议；投资决策请咨询持牌专业机构。

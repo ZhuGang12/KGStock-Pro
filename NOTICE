@@ -1,0 +1,24 @@
+KGStock-Pro
+Copyright 2026 Zhu Gang (zhugang12@gmail.com)
+
+This product is a derivative work of KGStock (github.com/ZhuGang12/KGStock),
+itself a derivative work of TradingAgents-astock, originally developed by
+Simon (github.com/simonlin1212), itself a fork of TradingAgents, originally
+developed by TauricResearch (https://github.com/TauricResearch/TradingAgents),
+all licensed under the Apache License, Version 2.0.
+
+Upstream attribution notices:
+
+  KGStock
+  Copyright 2026 Zhu Gang (github.com/ZhuGang12)
+
+  TradingAgents-Astock
+  Copyright 2026 Simon (github.com/simonlin1212)
+
+  Original work Copyright 2024-2025 TauricResearch
+  Licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0)
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use this file except in compliance with the License. You may obtain a copy of
+the License at https://www.apache.org/licenses/LICENSE-2.0

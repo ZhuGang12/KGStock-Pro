@@ -1,0 +1,49 @@
+services:
+  kgstock:
+    build: .
+    env_file:
+      - .env
+    volumes:
+      - kgstock_data:/home/appuser/.kgstock
+    tty: true
+    stdin_open: true
+
+  web:
+    build: .
+    entrypoint: ["kgstock-analy"]
+    env_file:
+      - .env
+    environment:
+      - STREAMLIT_SERVER_ADDRESS=0.0.0.0
+      - STREAMLIT_SERVER_PORT=8501
+      - STREAMLIT_SERVER_HEADLESS=true
+    ports:
+      - "8501:8501"
+    volumes:
+      - kgstock_data:/home/appuser/.kgstock
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    profiles:
+      - ollama
+
+  kgstock-ollama:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - LLM_PROVIDER=ollama
+    volumes:
+      - kgstock_data:/home/appuser/.kgstock
+    depends_on:
+      - ollama
+    tty: true
+    stdin_open: true
+    profiles:
+      - ollama
+
+volumes:
+  kgstock_data:
+  ollama_data:

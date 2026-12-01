@@ -1,0 +1,158 @@
+# KGStock-Pro
+
+A multi-agent AI research project for China A-shares, with two modules and three entry points:
+
+- **analy** — deep-analysis report generation (a full pipeline of 7 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstock-analy` (Streamlit Web UI)
+- **chat** — conversational stock-screener Agent (chat → LLM calls tools → progressive whole-market filtering/sorting → report export as .md/.pdf), entry point `kgstock-chat`, including the `/win` price-band prediction and `/full` comprehensive-evaluation commands
+- **Feishu bridge** — send commands from a phone via Feishu (Lark) and receive replies and report files, entry point `kgstock-feishu`
+
+> ⚠️ All outputs are AI-generated for research and demonstration only, and do not constitute investment advice.
+
+## Features
+
+### analy deep analysis
+
+- **7 analysts → debate-decision pipeline**: market (technical) / sentiment / news / fundamentals + A-share specialists (policy, institutional capital, lock-up expiry monitor); then bull vs bear debate → trader decision → three-way risk debate → portfolio-manager final call. The Web UI sidebar groups modules for selection by group
+- **Data-quality gate**: every analyst report passes hard checks plus an LLM review; gaps are surfaced as warnings in the report header
+- **Historical replay**: pass a past date to re-run analysis; the data layer truncates point-in-time data to avoid lookahead bias
+- **Decision performance stats**: `kgstock performance` computes settled-decision metrics (e.g. direction accuracy) with zero LLM calls
+- **Report export**: Markdown / PDF (CJK fonts required in containers and minimal systems)
+
+### chat conversational screening
+
+- **Whole-market first pass + progressive narrowing**: e.g. "find all private enterprises among A-shares" → "keep those with PE under 30 and market cap 10–50 B"; full hits are stored in the session result set, and `refine_current` keeps filtering/sorting them
+- **Per-stock deep detail**: concept blocks, lock-up expiry details, fundamentals, etc. by ticker
+- **`/win` price-band prediction**: a 40-band equal-width probability distribution of the next session's closing price for one A-share (limit-down → limit-up; an approximate statistical model)
+- **`/full` comprehensive evaluation**: run the entire analy pipeline + debate decision from one command (requires confirmation, may take over an hour)
+- **Analyst-direction analysis**: say e.g. "technical analysis 002008" to reuse the real analy analysts by direction
+- **Local file tools**: list/search/read/write/edit (write and edit are restricted to the project directory)
+- **Report export** .md / .pdf; sessions auto-archive and `/continue` resumes interrupted turns
+
+### Feishu bridge (optional)
+
+- DM the bot to run commands; report files come back as attachments; voice input supported (optional extra)
+- Whitelist + admin-approval multi-user access; graphical monitor UI (LLM settings, start/stop bot, live panels)
+
+## Data sources
+
+All are direct public endpoints; no third-party database dependency:
+
+| Source | Protocol | Data |
+|------|------|------|
+| mootdx | TCP 7709 | K-lines, financial snapshots, F10 text |
+| Tencent Finance | HTTP | Real-time valuation, batch quotes, K-line fallback |
+| East Money | HTTP | Dragon-Tiger List, lock-up expiry, sectors, institutional holdings, capital flow, news |
+| Sina Finance | HTTP | K-line history, three financial statements |
+| 10jqka (THS) | HTTP | Consensus EPS, hot-stock themes, industry-board fallback |
+| CLS | HTTP | Global financial news flash |
+| Baidu Stock | HTTP | Concept-block membership |
+
+## Installation
+
+Requires Python >= 3.10.
+
+```bash
+pip install -e .
+```
+
+Optional extras:
+
+```bash
+pip install -e ".[agentsdk]"       # Claude Pro/Max subscription routing
+pip install -e ".[feishu]"         # Feishu bridge
+pip install -e ".[feishu-voice]"   # Feishu voice input
+```
+
+## Configuration
+
+Copy `.env.example` to `.env` and set the API key of your provider (OpenAI / Anthropic / DeepSeek / MiniMax / Zhipu / Tongyi / OpenRouter, plus OpenAI-compatible endpoints and Azure):
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Default | Description |
+|------|------|------|
+| `LLM_PROVIDER` | `openai` | Provider: openai / anthropic / deepseek / minimax / azure / ollama, etc. |
+| `DEEP_THINK_LLM` / `QUICK_THINK_LLM` | — | Deep / quick tier model names |
+| `LLM_TIMEOUT` | `1050` | Per-request timeout (seconds) |
+| `BACKEND_URL` | — | Optional proxy gateway URL |
+
+The Web UI sidebar can also configure connection settings, stored locally.
+
+## Usage
+
+### analy Web UI
+
+```bash
+kgstock-analy
+```
+
+Pick the model and target stock (code or Chinese name) in the sidebar, tick module groups, and generate a full research report in one click; turns can be paused/aborted and resumed, and historical runs remain viewable.
+
+### chat screening
+
+```bash
+kgstock-chat
+```
+
+Slash commands:
+
+| Command | Description |
+| --- | --- |
+| `/help` | Show help |
+| `/clear` | New session (old one auto-archived) |
+| `/session [n\|keyword]` | List / load historical sessions |
+| `/continue` | Resume the last interrupted turn |
+| `/export md\|pdf` | Export the whole chat log |
+| `/win [code or name]` | Price-band prediction (40 bands, limit-down → limit-up) |
+| `/full <code or name>` | Comprehensive evaluation: full analy pipeline + debate decision (requires confirmation) |
+
+### Feishu bridge
+
+```bash
+pip install -e ".[feishu]"
+kgstock-feishu
+```
+
+Set `KGSTOCK_FS_APP_ID` / `KGSTOCK_FS_APP_SECRET` (a self-built Feishu app) and `KGSTOCK_FS_ALLOWED_OPEN_ID` in `.env` (empty = pairing mode). Opens the graphical monitor by default; `--no-gui` runs the headless CLI. Only one long connection per app is allowed.
+
+### Legacy CLI & Docker
+
+```bash
+kgstock                      # interactive entry for data/analysis tools
+docker compose up web        # Web UI (http://localhost:8501)
+docker compose run --rm kgstock
+```
+
+## Project layout
+
+```
+KGStock-Pro/
+├── kgstock/            # Data layer & multi-agent analysis framework
+│   ├── dataflows/      #   A-share data vendors (direct HTTP/TCP)
+│   ├── agents/         #   7 analysts + debate/risk/decision roles + quality gate
+│   ├── graph/          #   LangGraph pipeline assembly & execution
+│   └── llm_clients/    #   Multi-provider LLM clients
+├── web/                # analy Web UI (kgstock-analy)
+├── chat/               # Conversational screening Agent (kgstock-chat)
+│   └── bridge/         #   Feishu bridge (kgstock-feishu)
+├── cli/                # Legacy CLI entry
+├── .streamlit/         # Streamlit theme config
+├── Dockerfile
+└── docker-compose.yml
+```
+
+## License & attribution
+
+Copyright 2026 Zhu Gang (zhugang12@gmail.com)
+
+Licensed under the [Apache License 2.0](LICENSE). KGStock-Pro is a derivative
+of [KGStock](https://github.com/ZhuGang12/KGStock), whose upstreams are
+[TradingAgents-astock](https://github.com/simonlin1212/TradingAgents-astock)
+and [TradingAgents](https://github.com/TauricResearch/TradingAgents) (both
+Apache 2.0); see [NOTICE](NOTICE) for upstream attributions.
+
+Outputs are for learning, research and demonstration only and do not
+constitute investment advice; consult a licensed professional institution
+before making investment decisions.

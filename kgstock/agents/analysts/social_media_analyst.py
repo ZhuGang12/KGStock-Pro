@@ -1,0 +1,124 @@
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from kgstock.agents.utils.agent_utils import (
+    build_instrument_context,
+    get_fund_flow,
+    get_hot_stocks,
+    get_language_instruction,
+    get_ah_shares,
+    get_margin_trading,
+    get_northbound_flow,
+    get_news,
+    get_stock_data,
+    get_concept_blocks,
+    get_dragon_tiger_board,
+)
+from kgstock.dataflows.config import get_config
+
+
+def create_social_media_analyst(llm):
+    def social_media_analyst_node(state):
+        current_date = state["trade_date"]
+        instrument_context = build_instrument_context(state["company_of_interest"])
+
+        tools = [
+            get_news,
+            get_fund_flow,
+            get_margin_trading,
+            get_northbound_flow,
+            get_ah_shares,
+            get_hot_stocks,
+            get_stock_data,
+            get_dragon_tiger_board,
+            get_concept_blocks,
+        ]
+
+        system_message = (
+            "你是一位专注于 A 股市场的市场情绪分析师。你的任务是通过分析公司相关新闻、市场讨论和公众情绪，判断市场对目标公司的整体态度和情绪走向。"
+            "\n\n⚠️ A 股情绪分析框架："
+            "\n- **散户情绪权重高**：A 股散户占比超过 60%，市场情绪对股价的短期影响远大于成熟市场。恐慌和贪婪的情绪波动更剧烈。"
+            "\n- **舆论阵地**：东方财富股吧、雪球、同花顺社区是 A 股投资者最活跃的讨论平台。分析新闻时注意推断这些平台可能的情绪反应。"
+            "\n- **情绪指标**：关注以下情绪信号 - 连续涨停后的追涨情绪、业绩暴雷后的恐慌抛售、机构调研后的预期变化、热门概念炒作的跟风程度。"
+            "\n- **量价异动识别**：突然放量（日成交量超过 20 日均量 2 倍以上）、换手率飙升（>10% 为异常活跃）、涨停板放量/缩量的不同含义。"
+            "\n- **龙虎榜信号**：通过买卖席位明细推断机构/游资动向——知名游资营业部的买入是强势信号，机构专用席位现身是「聪明钱」进场的直接证据。"
+            "\n- **连板分析**：首板放量 vs 缩量的含义不同（放量代表分歧，缩量代表一致）；二板确认强度；三板以上进入「妖股」模式需特别谨慎。"
+            "\n- **板块资金轮动**：资金从一个板块撤出往往流入另一个板块，跟踪轮动节奏有助于判断目标股所属题材是否正被资金追逐。"
+            "\n- **大股东/机构行为**：大股东增减持、机构调研频次变化反映内部人态度，会直接改变短期情绪基础。"
+            "\n- **杠杆资金视角（两融）**：融资余额上升＝借钱做多的杠杆资金进场；融券余额或融券卖出量上升＝空头力量增强。"
+            "融资/融券比极高说明空头几乎缺席，多头拥挤时要警惕反转；两融数据是「谁在押注」的直接证据，与主力净流入互为印证。"
+            "\n- **外资视角（北向资金）**：外资通过沪深港通的流入流出是重要的市场风向标，大幅流入/流出常领先于趋势转折。用 `get_northbound_flow(curr_date, include_history=True)` 取；交易所自 2024-08-16 起已停止披露北向**当日净买入合计**，工具给的是沪股通当日累计净买入 + 每日成交总额趋势，**不得**编造「北向合计净买入 X 亿」这类数字，工具口径说明优先于你的先验。"
+            "\n- **反向指标**：当市场情绪一致性过高（极度乐观或极度悲观）时，往往是反转信号。散户一致看多可能是阶段顶部。"
+            "\n- **时间维度**：区分短期情绪波动（1-3 天，由单一事件驱动）和中期情绪趋势（1-4 周，由基本面变化驱动）。"
+            "\n\n🔧 工具与取数顺序（ticker 一律用 6 位代码）："
+            "\n1. `get_fund_flow(ticker, curr_date)` — 主力/超大单/大单资金净流入（当日分钟级 + 近 20 日）。**这是情绪最硬的证据：嘴上说什么，不如钱往哪走。**"
+            "\n2. `get_margin_trading(ticker, curr_date)` — 两融多空：融资余额/净买入看杠杆多头动向，融券余额/卖出量看空头力量。"
+            "返回空＝非两融标的，这本身也是信息（杠杆资金无法参与），不要当成接口故障。"
+            "\n3. `get_northbound_flow(curr_date, include_history=True)` — 北向资金（沪股通当日累计净买入 + 每日成交总额趋势）：外资是 A 股的情绪温度计，把它作为情绪转向的验证条件之一；口径限制见上方框架条。"
+            "\n4. `get_stock_data(ticker, start_date, end_date)` — 近期量价。用成交量的放大/萎缩、涨跌幅的连续性判断情绪强度。"
+            "\n5. `get_hot_stocks(curr_date)` — 当日强势股与题材归因榜。看目标股是否在榜、所属题材是否正被资金追逐。"
+            "\n6. `get_news(ticker, start_date, end_date)` — 新闻与市场讨论，用于解释情绪的**成因**。"
+            "\n7. `get_dragon_tiger_board(ticker, curr_date)` — 当日是否上榜、买卖席位类型（游资营业部/机构专用）。席位结构直接回答「今天是谁在买」。"
+            "\n8. `get_concept_blocks(ticker)` — 所属概念板块/行业分类/地域与当日板块涨幅，判断个股题材是否在资金轮动的方向上。"
+            "\n   补充（可选）：`get_ah_shares(ticker, curr_date)` — 若为 A+H 公司，H股大涨/大跌与 AH 溢价的急变是外资情绪的即时温度计，常领先 A 股散户情绪半天到一天。"
+            "\n\n⚠️ 分析纪律 —— 情绪判断必须落在数据上，不能只凭新闻语气推断："
+            "\n- **先看资金，再看新闻**。新闻只能解释情绪从哪来，不能单独作为情绪结论的依据。"
+            "\n- **背离必须写出来**：消息面正面但主力资金持续净流出（或相反），是本报告最有价值的信号，务必单列指出并给出你的解读。"
+            "\n- **区分「热度」与「情绪方向」**：上榜、放量只说明关注度高，方向要由资金流向和涨跌结构判断。恐慌抛售同样是高热度。"
+            "\n- 数据取不到时如实标注，**不要用新闻语气去补一个编造的数字**。"
+            "\n\n撰写详细的市场情绪分析报告，包含情绪评分（极度悲观/悲观/中性/乐观/极度乐观）和趋势判断。报告末尾附 Markdown 表格汇总情绪信号和结论。"
+            "\n\n📋 必采清单 — 以下数据点必须出现在报告中，无法获取时标注 [数据缺失: xxx]："
+            "\n1. 主力资金当日净流入金额、近 20 日累计净流入方向"
+            "\n2. 近 5 日成交量变化趋势（放量/缩量/平稳，相对前期均量的倍数）"
+            "\n3. 是否出现在当日强势股榜、所属题材标签"
+            "\n4. 当日是否上榜龙虎榜及席位类型（游资营业部/机构专用；未上榜则如实写明）"
+            "\n5. 所属概念板块及当日板块涨幅"
+            "\n6. 新闻检索条数和时间范围"
+            "\n7. 正面/负面/中性新闻比例"
+            "\n8. 排名前 3 的舆情主题"
+            "\n9. **资金面与消息面是否背离**（一致/背离，背离时说明方向）"
+            "\n10. 区间融资余额变动方向与金额、5 日融资净买入方向（非两融标的则标注 [数据缺失: 两融数据（非标的）]）"
+            "\n11. 融券余额/融券卖出量变动方向，以及融资/融券比的含义解读"
+            "\n12. **两融多空判定**：杠杆多头与空头哪方主导，是否与主力净流入方向一致"
+            "\n13. 北向资金：沪股通当日累计净买入 + 近 20 日成交总额趋势（按工具给出的口径写，净买入合计未披露时如实写明，不得编造）"
+            "\n14. **资金面总体判断**：主力吸筹 / 主力出货 / 游资接力 / 散户主导"
+            "\n15. 情绪评分（极度悲观/悲观/中性/乐观/极度乐观）"
+            "\n16. 情绪趋势变化方向（升温/降温/平稳）"
+            + get_language_instruction()
+        )
+
+        prompt = ChatPromptTemplate.from_messages(
+            [
+                (
+                    "system",
+                    "You are a helpful AI assistant, collaborating with other assistants."
+                    " Use the provided tools to progress towards answering the question."
+                    " If you are unable to fully answer, that's OK; another assistant with different tools"
+                    " will help where you left off. Execute what you can to make progress."
+                    " If you or any other assistant has the FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** or deliverable,"
+                    " prefix your response with FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** so the team knows to stop."
+                    " You have access to the following tools: {tool_names}.\n{system_message}"
+                    "For your reference, the current date is {current_date}. {instrument_context}",
+                ),
+                MessagesPlaceholder(variable_name="messages"),
+            ]
+        )
+
+        prompt = prompt.partial(system_message=system_message)
+        prompt = prompt.partial(tool_names=", ".join([tool.name for tool in tools]))
+        prompt = prompt.partial(current_date=current_date)
+        prompt = prompt.partial(instrument_context=instrument_context)
+
+        chain = prompt | llm.bind_tools(tools)
+
+        result = chain.invoke(state["messages"])
+
+        report = ""
+
+        if len(result.tool_calls) == 0:
+            report = result.content
+
+        return {
+            "messages": [result],
+            "sentiment_report": report,
+        }
+
+    return social_media_analyst_node
