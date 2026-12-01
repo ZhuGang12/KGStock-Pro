@@ -2,9 +2,9 @@
 
 A multi-agent AI research project for China A-shares, with two modules and three entry points:
 
-- **analy** — deep-analysis report generation (a full pipeline of 7 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstock-analy` (Streamlit Web UI)
-- **chat** — conversational stock-screener Agent (chat → LLM calls tools → progressive whole-market filtering/sorting → report export as .md/.pdf), entry point `kgstock-chat`, including the `/win` price-band prediction and `/full` comprehensive-evaluation commands
-- **Feishu bridge** — send commands from a phone via Feishu (Lark) and receive replies and report files, entry point `kgstock-feishu`
+- **analy** — deep-analysis report generation (a full pipeline of 7 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstockpro-analy` (Streamlit Web UI)
+- **chat** — conversational stock-screener Agent (chat → LLM calls tools → progressive whole-market filtering/sorting → report export as .md/.pdf), entry point `kgstockpro-chat`, including the `/win` price-band prediction and `/full` comprehensive-evaluation commands
+- **Feishu bridge** — send commands from a phone via Feishu (Lark) and receive replies and report files, entry point `kgstockpro-feishu`
 
 > ⚠️ All outputs are AI-generated for research and demonstration only, and do not constitute investment advice.
 
@@ -15,7 +15,7 @@ A multi-agent AI research project for China A-shares, with two modules and three
 - **7 analysts → debate-decision pipeline**: market (technical) / sentiment / news / fundamentals + A-share specialists (policy, institutional capital, lock-up expiry monitor); then bull vs bear debate → trader decision → three-way risk debate → portfolio-manager final call. The Web UI sidebar groups modules for selection by group
 - **Data-quality gate**: every analyst report passes hard checks plus an LLM review; gaps are surfaced as warnings in the report header
 - **Historical replay**: pass a past date to re-run analysis; the data layer truncates point-in-time data to avoid lookahead bias
-- **Decision performance stats**: `kgstock performance` computes settled-decision metrics (e.g. direction accuracy) with zero LLM calls
+- **Decision performance stats**: `kgstockpro performance` computes settled-decision metrics (e.g. direction accuracy) with zero LLM calls
 - **Report export**: Markdown / PDF (CJK fonts required in containers and minimal systems)
 
 ### chat conversational screening
@@ -85,7 +85,7 @@ The Web UI sidebar can also configure connection settings, stored locally.
 ### analy Web UI
 
 ```bash
-kgstock-analy
+kgstockpro-analy
 ```
 
 Pick the model and target stock (code or Chinese name) in the sidebar, tick module groups, and generate a full research report in one click; turns can be paused/aborted and resumed, and historical runs remain viewable.
@@ -93,7 +93,7 @@ Pick the model and target stock (code or Chinese name) in the sidebar, tick modu
 ### chat screening
 
 ```bash
-kgstock-chat
+kgstockpro-chat
 ```
 
 Slash commands:
@@ -112,7 +112,7 @@ Slash commands:
 
 ```bash
 pip install -e ".[feishu]"
-kgstock-feishu
+kgstockpro-feishu
 ```
 
 Set `KGSTOCK_FS_APP_ID` / `KGSTOCK_FS_APP_SECRET` (a self-built Feishu app) and `KGSTOCK_FS_ALLOWED_OPEN_ID` in `.env` (empty = pairing mode). Opens the graphical monitor by default; `--no-gui` runs the headless CLI. Only one long connection per app is allowed.
@@ -120,7 +120,7 @@ Set `KGSTOCK_FS_APP_ID` / `KGSTOCK_FS_APP_SECRET` (a self-built Feishu app) and 
 ### Legacy CLI & Docker
 
 ```bash
-kgstock                      # interactive entry for data/analysis tools
+kgstockpro                   # interactive entry for data/analysis tools
 docker compose up web        # Web UI (http://localhost:8501)
 docker compose run --rm kgstock
 ```
@@ -134,9 +134,10 @@ KGStock-Pro/
 │   ├── agents/         #   7 analysts + debate/risk/decision roles + quality gate
 │   ├── graph/          #   LangGraph pipeline assembly & execution
 │   └── llm_clients/    #   Multi-provider LLM clients
-├── web/                # analy Web UI (kgstock-analy)
-├── chat/               # Conversational screening Agent (kgstock-chat)
-│   └── bridge/         #   Feishu bridge (kgstock-feishu)
+├── kgpro/              # Dedicated entry package for kgstockpro-* commands (isolates import shadowing by same-named editable installs)
+├── web/                # analy Web UI (kgstockpro-analy)
+├── chat/               # Conversational screening Agent (kgstockpro-chat)
+│   └── bridge/         #   Feishu bridge (kgstockpro-feishu)
 ├── cli/                # Legacy CLI entry
 ├── .streamlit/         # Streamlit theme config
 ├── Dockerfile

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""KGStock-Pro 对话主窗口（kgstock-chat 入口，含 /win 单票价格档预测）：标准 Chat Agent 对话模式。
+"""KGStock-Pro 对话主窗口（kgstockpro-chat 入口，含 /win 单票价格档预测）：标准 Chat Agent 对话模式。
 
 执行模型：普通指令提交后由后台 worker 线程消费 agent 事件流，页面立即返回；
 fragment 以 run_every 轮询把实时步骤渲染出来、收尾归档。铁律：只有脚本线程碰

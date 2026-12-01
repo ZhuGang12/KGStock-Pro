@@ -1,4 +1,4 @@
-"""Launch the KGStock-Pro web UI via the `kgstock-analy` command."""
+"""Launch the KGStock-Pro web UI via the `kgstockpro-analy` command."""
 
 from __future__ import annotations
 

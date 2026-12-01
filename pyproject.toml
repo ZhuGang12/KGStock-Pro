@@ -51,13 +51,13 @@ Upstream = "https://github.com/simonlin1212/TradingAgents-astock"
 Original = "https://github.com/TauricResearch/TradingAgents"
 
 [project.scripts]
-kgstock-analy = "web.launch:main"
-kgstock-chat = "chat.launch:main"
-kgstock-feishu = "chat.bridge.feishu_gui:main"
-kgstock = "cli.main:app"
+kgstockpro-analy = "kgpro.entries:analy_main"
+kgstockpro-chat = "kgpro.entries:chat_main"
+kgstockpro-feishu = "kgpro.entries:feishu_main"
+kgstockpro = "kgpro.entries:cli_main"
 
 [tool.setuptools.packages.find]
-include = ["kgstock*", "cli*", "web*", "chat*"]
+include = ["kgstock*", "cli*", "web*", "chat*", "kgpro*"]
 
 [tool.setuptools.package-data]
 cli = ["static/*"]

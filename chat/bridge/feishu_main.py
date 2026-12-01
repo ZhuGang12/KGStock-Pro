@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""飞书遥控桥主循环与 `kgstock-feishu` 入口。
+"""飞书遥控桥主循环与 `kgstockpro-feishu` 入口。
 
 线程模型：lark-oapi 长连接在其内部线程回调 `_on_message` → BridgeApp.handle_message
 只做准入/去重/入队（毫秒级，绝不在此跑回合）；worker 线程池（KGSTOCK_FS_WORKERS，
@@ -732,7 +732,7 @@ def _build_ws_client(cfg: dict, app: BridgeApp):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="kgstock-feishu",
+        prog="kgstockpro-feishu",
         description="KGStock-Pro 飞书遥控桥：手机发指令、收回复与报告文件。",
     )
     parser.add_argument("--dry-run", action="store_true",

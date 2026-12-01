@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""`kgstock-feishu` 入口：默认拉起图形监控界面（Streamlit）。
+"""`kgstockpro-feishu` 入口：默认拉起图形监控界面（Streamlit）。
 
 图形界面（chat/bridge/feishu_ui.py）以**子进程**方式启停桥——lark-oapi 的 ws Client
 只有 start() 没有 stop()，「停止机器人」= terminate 子进程才是真断长连接；
@@ -17,7 +17,7 @@ from pathlib import Path
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="kgstock-feishu",
+        prog="kgstockpro-feishu",
         description="KGStock-Pro 飞书遥控桥：默认打开图形监控界面（侧栏配 LLM、开始/停止机器人）。",
     )
     parser.add_argument("--no-gui", action="store_true",

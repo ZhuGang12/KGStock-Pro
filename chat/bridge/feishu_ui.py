@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""kgstock-feishu 图形监控界面（Streamlit，界面参照 chat/ui.py）。
+"""kgstockpro-feishu 图形监控界面（Streamlit，界面参照 chat/ui.py）。
 """
 from __future__ import annotations
 

@@ -10,7 +10,7 @@ services:
 
   web:
     build: .
-    entrypoint: ["kgstock-analy"]
+    entrypoint: ["kgstockpro-analy"]
     env_file:
       - .env
     environment:

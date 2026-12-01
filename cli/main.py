@@ -1167,11 +1167,11 @@ def _default(
         help="Delete all saved checkpoints before running (force fresh start).",
     ),
 ):
-    """裸跑 `kgstock`（不带子命令）＝ 直接开始分析。
+    """裸跑 `kgstockpro`（不带子命令）＝ 直接开始分析。
 
     ⚠️ 这个 callback 是**必须**的：Typer 在只有一个命令时用"单命令模式"，
     裸跑就等于跑那个命令；一旦注册第二个子命令（v0.5.2 加的 `performance`），
-    它会切换成"命令组模式"，裸跑 `kgstock` 直接报 `Missing command` 退出——
+    它会切换成"命令组模式"，裸跑 `kgstockpro` 直接报 `Missing command` 退出——
     而 README 和所有文档写的都是裸跑。加子命令时务必保住这条默认路径。
     """
     if ctx.invoked_subcommand is not None:

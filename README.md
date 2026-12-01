@@ -2,9 +2,9 @@
 
 面向 A 股的多 Agent 智能投研项目，包含两个模块、三个入口：
 
-- **analy** — 深入分析生成报告（7 分析师 → 多空辩论 → 交易决策 → 风控评估 → 最终决策的完整管线），入口 `kgstock-analy`（Streamlit Web UI）
-- **chat** — 对话式选股 Agent（用户对话 → LLM 调工具 → 全市场层层筛选/排序 → 报告导出 .md/.pdf），入口 `kgstock-chat`，含 `/win` 单票价格档预测与 `/full` 全面评估命令
-- **飞书遥控桥** — 手机在飞书上发指令、收回复与报告文件，入口 `kgstock-feishu`
+- **analy** — 深入分析生成报告（7 分析师 → 多空辩论 → 交易决策 → 风控评估 → 最终决策的完整管线），入口 `kgstockpro-analy`（Streamlit Web UI）
+- **chat** — 对话式选股 Agent（用户对话 → LLM 调工具 → 全市场层层筛选/排序 → 报告导出 .md/.pdf），入口 `kgstockpro-chat`，含 `/win` 单票价格档预测与 `/full` 全面评估命令
+- **飞书遥控桥** — 手机在飞书上发指令、收回复与报告文件，入口 `kgstockpro-feishu`
 
 > ⚠️ 本项目输出由 AI 自动生成，仅供学习研究与技术演示，不构成任何投资建议。
 
@@ -15,7 +15,7 @@
 - **7 分析师 → 辩论决策管线**：市场（技术）/情绪/新闻/基本面 + A 股特化（政策、机构资金、解禁监控），随后多空辩论 → 交易员决策 → 风控三方辩论 → 组合经理终审；Web UI 侧栏可按模块分组勾选
 - **数据质量门控**：全部分析师报告先经硬检查 + LLM 复审，缺口写入报告头部告警
 - **历史复盘**：传入历史日期即可回放分析，数据层按时点截断，避免未来函数
-- **决策绩效统计**：`kgstock performance` 读取已结算决策计算方向正确率等指标，零 LLM 调用
+- **决策绩效统计**：`kgstockpro performance` 读取已结算决策计算方向正确率等指标，零 LLM 调用
 - **报告导出**：Markdown / PDF（容器与精简系统需中文字体）
 
 ### chat 对话式选股
@@ -85,7 +85,7 @@ Web UI 侧栏也可直接配置连接参数，保存于本机。
 ### analy Web UI
 
 ```bash
-kgstock-analy
+kgstockpro-analy
 ```
 
 浏览器打开后在侧栏选择模型与目标股票（代码或中文名均可），勾选模块分组，一键生成完整投研报告；运行中可暂停/中止并续跑，历史任务可查看与继续。
@@ -93,7 +93,7 @@ kgstock-analy
 ### chat 对话选股
 
 ```bash
-kgstock-chat
+kgstockpro-chat
 ```
 
 斜杠命令：
@@ -112,7 +112,7 @@ kgstock-chat
 
 ```bash
 pip install -e ".[feishu]"
-kgstock-feishu
+kgstockpro-feishu
 ```
 
 在 `.env` 配置 `KGSTOCK_FS_APP_ID` / `KGSTOCK_FS_APP_SECRET`（飞书自建应用）与 `KGSTOCK_FS_ALLOWED_OPEN_ID`（留空为配对模式）。默认打开图形监控界面，`--no-gui` 走无头 CLI。同一应用仅允许一条长连接。
@@ -120,7 +120,7 @@ kgstock-feishu
 ### legacy CLI 与 Docker
 
 ```bash
-kgstock              # 数据/分析工具的交互式入口
+kgstockpro           # 数据/分析工具的交互式入口
 docker compose up web          # Web UI（http://localhost:8501）
 docker compose run --rm kgstock
 ```
@@ -134,9 +134,10 @@ KGStock-Pro/
 │   ├── agents/         #   7 个分析师 + 辩论/风控/决策角色 + 质量门控
 │   ├── graph/          #   LangGraph 管线装配与运行
 │   └── llm_clients/    #   多供应商 LLM 客户端
-├── web/                # analy Web UI（kgstock-analy）
-├── chat/               # 对话式选股 Agent（kgstock-chat）
-│   └── bridge/         #   飞书遥控桥（kgstock-feishu）
+├── kgpro/              # kgstockpro-* 命令专属入口（隔离同名 editable 包的 import 抢占）
+├── web/                # analy Web UI（kgstockpro-analy）
+├── chat/               # 对话式选股 Agent（kgstockpro-chat）
+│   └── bridge/         #   飞书遥控桥（kgstockpro-feishu）
 ├── cli/                # legacy CLI 入口
 ├── .streamlit/         # Streamlit 主题配置
 ├── Dockerfile

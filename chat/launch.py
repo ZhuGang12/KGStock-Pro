@@ -1,4 +1,4 @@
-"""Launch the KGStock-Pro chat web UI via the `kgstock-chat` command."""
+"""Launch the KGStock-Pro chat web UI via the `kgstockpro-chat` command."""
 
 from __future__ import annotations
 
