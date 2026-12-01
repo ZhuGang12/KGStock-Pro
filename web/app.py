@@ -291,7 +291,7 @@ def _render_welcome() -> None:
             </div>
             <div style="color: #888; font-size: 1.1rem; max-width: 500px; line-height: 1.6;">
                 A股多Agent投研分析系统<br>
-                8位AI分析师 → 质量门控 → 多空辩论 → 风控评估 → 最终决策
+                7位AI分析师 → 质量门控 → 多空辩论 → 风控评估 → 最终决策
             </div>
             <div style="
                 margin-top: 2rem;

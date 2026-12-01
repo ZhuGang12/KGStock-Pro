@@ -317,8 +317,8 @@ class KGStockGraph:
         默认是空表 —— 不配任何角色时行为与以前完全一致（全部走 quick/deep 两档）。
         配了才有意义：让多空辩手用不同厂商的模型，避免同源模型互相不反驳。
 
-        相同 (provider, model, endpoint) 的角色复用同一个实例，不会因为写了 8 个
-        分析师角色就建 8 条连接。
+        相同 (provider, model, endpoint) 的角色复用同一个实例，不会因为写了 7 个
+        分析师角色就建 7 条连接。
         """
         specs = self.config.get("role_llms") or {}
         if not specs:
