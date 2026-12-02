@@ -46,18 +46,36 @@ _AUDIO_NEED_ASR_NOTICE = (
 )
 
 
+def _milestone_line(ev: dict) -> str | None:
+    """重要节点事件 → 一行摘要，其余一律 None（静默）。
+
+    只认两类：/full 阶段完成（full_analysis 的 tool_result，preview 自带
+    「📊 技术分析 ✅ (mm:ss)」文案）与工具报错；推理/普通工具调用/心跳全部沉默。"""
+    etype = ev.get("type")
+    if etype == "tool_result" and ev.get("name") == "full_analysis":
+        return str(ev.get("preview") or "").strip() or None
+    if etype == "error":
+        return f"⚠️ 工具 `{ev.get('name')}` 出错: {str(ev.get('text', ''))[:120]}"
+    return None
+
+
 class ProgressReporter:
     """回合进展攒行器：≥interval 且有新行 → send「⏳ 进展」；发送失败即哑火。
+
+    milestones_only=True（默认，KGSTOCK_FS_SYNC_REASONING 关）时只同步重要节点：
+    /full 每完成一个阶段、工具报错即刻外发一条「📌 重要进展」，推理过程不刷屏。
 
     on_event 在 runner 消费线程（worker）内同步回调；flush 只由同一线程触发，
     _lock 仅防御性兜底。dropped 置位后本回合不再发任何进展（网络/权限故障不刷屏）。"""
 
     MAX_LINES = 8
 
-    def __init__(self, sender: str, send, interval: float) -> None:
+    def __init__(self, sender: str, send, interval: float,
+                 milestones_only: bool = False) -> None:
         self.sender = sender
         self.send = send
         self.interval = float(interval)
+        self.milestones_only = milestones_only
         self.sent: list[str] = []
         self.dropped = False
         self._lines: list[str] = []
@@ -69,18 +87,20 @@ class ProgressReporter:
         self._lock = threading.Lock()
 
     def on_event(self, ev: dict) -> None:
-        """消费线程逐事件回调：折行攒行，距上次外发 ≥interval 立即 flush；永不抛。"""
+        """消费线程逐事件回调：折行攒行，距上次外发 ≥interval 立即 flush；永不抛。
+
+        milestones_only 模式下非重要节点直接丢弃，重要节点即刻外发。"""
         try:
             with self._lock:
                 if ev.get("type") == "usage":
                     self._context_used = int(ev.get("context_used") or 0)
                     return
-                line = event_to_line(ev)
+                line = _milestone_line(ev) if self.milestones_only else event_to_line(ev)
                 if not line:
                     return
                 self._lines.append(line)
                 self._n += 1
-                if time.monotonic() - self._last_flush >= self.interval:
+                if self.milestones_only or time.monotonic() - self._last_flush >= self.interval:
                     self._flush_locked()
         except Exception:  # noqa: BLE001 进展旁路永不影响回合（headless tee 双保险）
             logger.debug("进展回调异常", exc_info=True)
@@ -99,8 +119,9 @@ class ProgressReporter:
             return
         minutes, seconds = divmod(int(time.monotonic() - self._t0), 60)
         shown = self._lines[-self.MAX_LINES:]
-        parts = [f"⏳ 进展（已运行 {minutes:02d}:{seconds:02d}）"]
-        if self._n > len(shown):
+        head = "📌 重要进展" if self.milestones_only else "⏳ 进展"
+        parts = [f"{head}（已运行 {minutes:02d}:{seconds:02d}）"]
+        if not self.milestones_only and self._n > len(shown):
             parts.append(f"…前共 {self._n} 步")
         parts.extend(shown)
         if self._context_used is not None:
@@ -149,6 +170,7 @@ def load_bridge_config(env: dict | None = None) -> dict | None:
         workers = 2
     workers = min(max(workers, 1), 4)
     progress = str(env.get("KGSTOCK_FS_PROGRESS") or "1").strip().lower() not in ("0", "off", "false")
+    sync_reasoning = str(env.get("KGSTOCK_FS_SYNC_REASONING") or "0").strip().lower() not in ("0", "off", "false")
     try:
         progress_interval = int(str(env.get("KGSTOCK_FS_PROGRESS_INTERVAL") or "25").strip())
     except ValueError:
@@ -156,7 +178,7 @@ def load_bridge_config(env: dict | None = None) -> dict | None:
     progress_interval = min(max(progress_interval, 10), 120)
     return {"app_id": app_id, "app_secret": app_secret,
             "allowed_open_ids": allowed, "admin_open_ids": admins, "ack": ack,
-            "workers": workers, "progress": progress,
+            "workers": workers, "progress": progress, "sync_reasoning": sync_reasoning,
             "progress_interval": progress_interval,
             "asr_model": str(env.get("KGSTOCK_FS_ASR_MODEL") or "medium").strip()}
 
@@ -168,6 +190,8 @@ class BridgeApp:
     （对话历史/ask_user/会话各自独立），LRU 上限 max_runners，闲置即弃——
     每回合已自动存档，被顶掉的用户重连后 /session 可找回。同一用户同时最多
     一个执行中的回合（per-user FIFO）；跨用户并行度 = worker 线程数。"""
+
+    _ONLINE_WINDOW = 900  # /status「在线」判定：最近 15 分钟内有过活动
 
     def __init__(self, channel, runner_factory=None, cfg: dict | None = None,
                  transcriber=None):
@@ -185,6 +209,7 @@ class BridgeApp:
         self.ack_enabled = True
         self.progress_enabled = True
         self.progress_interval = 25
+        self.sync_reasoning = False
         self.journal: EventJournal | None = None
         self.max_runners = 16
         self._runners: OrderedDict[str, object] = OrderedDict()
@@ -194,6 +219,9 @@ class BridgeApp:
         self._qcond = threading.Condition(self._qlock)
         self._asr_inbox: queue.Queue = queue.Queue()
         self._busy_senders: set[str] = set()
+        self._started_at = time.time()  # /status 在线时长基准（墙钟，与 journal ts 同口径）
+        self._last_seen: dict[str, float] = {}  # open_id → 最近一次准入消息时刻（/status「在线」判定）
+        self._turn_info: dict[str, tuple[float, str]] = {}  # open_id → (开始时刻, 指令摘要)（/status 执行中详情）
         self._seen: deque = deque(maxlen=512)
         self._seen_set: set = set()
         self._workers: list[threading.Thread] = []
@@ -381,7 +409,7 @@ class BridgeApp:
         return None
 
     def _admin_command(self, sender: str, name: str, arg: str) -> str | None:
-        """管理员三命令（同步执行不排队）：/approve /revoke /users。"""
+        """管理员四命令（同步执行不排队）：/approve /revoke /users /status。"""
         name = name.lstrip("/")
         if not self.admin_open_ids or self.users is None:
             return "🚫 审批模式未启用（在 .env 配 KGSTOCK_FS_ADMIN_OPEN_ID 开启）。"
@@ -417,7 +445,52 @@ class BridgeApp:
                 logger.info("管理员 %s 吊销 %s", sender, arg)
                 return f"✅ 已吊销 {arg} 的准入（进行中的回合不受影响）。"
             return f"❌ 未吊销：{arg} 不在准入名单。"
+        if name == "status":
+            return self._status_report()
         return None
+
+    def _status_report(self) -> str:
+        """/status 快照（回调线程只读内存，毫秒级）：在线用户 + 各自状态（连大模型/排队/空闲）。
+
+        「在线」= 执行中、排队中、或最近 _ONLINE_WINDOW 秒内来过消息；名单 =
+        白名单 ∪ 管理员 ∪ 已准入。空闲者附「上次活动 x 分钟前」。绝不联网查姓名
+        （_names 缓存有什么用什么，回退 open_id 尾号）。"""
+        now = time.time()
+        up = int(now - self._started_at)
+        h, rem = divmod(up, 3600)
+        m, s = divmod(rem, 60)
+        admitted = {u["open_id"] for u in self.users.admitted_snapshot()} if self.users else set()
+        known = set(self.allowed_open_ids) | set(self.admin_open_ids) | admitted
+        senders = (known | set(self._busy_senders) | set(self._queues)
+                   | {o for o, t in self._last_seen.items() if now - t < self._ONLINE_WINDOW})
+        lines = [f"📊 桥在线时长 {h:d}:{m:02d}:{s:02d} · 排队 {self._pending_total()} 项 · "
+                 f"名单 {len(known)} 人（管理员 {len(self.admin_open_ids)}）"]
+        def _act(o: str) -> float:
+            turn = self._turn_info.get(o)
+            return (turn[0] if turn else 0.0) or self._last_seen.get(o, 0.0)
+
+        online = sorted(senders, key=_act, reverse=True)
+        shown = online[:15]
+        busy_n = sum(1 for o in senders if o in self._busy_senders)
+        lines.append(f"🟢 在线 {len(senders)} 人（执行中 {busy_n}）：")
+        for oid in shown:
+            who = self._names.get(oid) or f"`…{str(oid)[-6:]}`"
+            if oid in self._busy_senders:
+                started, snippet = self._turn_info.get(oid, (now, ""))
+                run = int(now - started)
+                lines.append(f"🔴 {who} 连大模型中（已 {run // 60:02d}:{run % 60:02d}）{snippet}")
+            elif oid in self._queues:
+                lines.append(f"🟡 {who} 排队中（第 {len(self._queues[oid])} 条待执行）")
+            else:
+                seen = self._last_seen.get(oid)
+                if seen is None:
+                    lines.append(f"⚪ {who} 空闲（本次上线后还没来过）")
+                else:
+                    idle = int(now - seen)
+                    lines.append(f"⚪ {who} 空闲（上次活动 {idle // 60:02d}:{idle % 60:02d} 前）")
+        if len(online) > len(shown):
+            lines.append(f"…另有 {len(online) - len(shown)} 人从略")
+        return "\n".join(lines)
 
     def handle_message(self, sender_open_id: str, chat_type: str, text: str,
                        message_id: str | None = None) -> str | None:
@@ -425,6 +498,7 @@ class BridgeApp:
         ok, notice = self._admit(sender_open_id, chat_type, message_id)
         if not ok:
             return notice
+        self._last_seen[sender_open_id] = time.time()  # /status「在线/空闲」判定（含管理员命令本身）
 
         raw = str(text or "").strip()
         if raw in _STOP_WORDS:
@@ -437,7 +511,7 @@ class BridgeApp:
             self._trace(sender_open_id, "out", "ack", reply)
             return reply
         name, _, arg = raw.partition(" ")
-        if name in ("/approve", "/revoke", "/users"):
+        if name in ("/approve", "/revoke", "/users", "/status"):
             self._trace(sender_open_id, "in", "admin_command", raw)
             reply = self._admin_command(sender_open_id, name, arg)
             self._trace(sender_open_id, "out", "admin_reply", reply or "")
@@ -578,7 +652,8 @@ class BridgeApp:
             if "on_event" not in params:
                 return None
             return ProgressReporter(sender, self._progress_send,
-                                    getattr(self, "progress_interval", 25))
+                                    getattr(self, "progress_interval", 25),
+                                    milestones_only=not getattr(self, "sync_reasoning", False))
         except Exception as exc:  # noqa: BLE001 探测/构造任何失败都退回旧路径
             logger.warning("进展攒行器构建失败，本回合不发进展：%s", exc)
             return None
@@ -603,6 +678,8 @@ class BridgeApp:
         reporter = self._make_progress_reporter(sender, runner)
         self._trace(sender, "sys", "turn_start", text)
         self._busy_senders.add(sender)
+        _snip = " ".join(str(text or "").split())
+        self._turn_info[sender] = (time.time(), f"：{_snip[:40]}…" if len(_snip) > 40 else f"：{_snip}")
         try:
             with export.remote_turn(self._report_label_for(sender)):
                 if reporter is not None:
@@ -613,6 +690,7 @@ class BridgeApp:
             reply, files = f"⚠️ 桥接异常：{str(exc)[:200]}", []
         finally:
             self._busy_senders.discard(sender)
+            self._turn_info.pop(sender, None)
         self._deliver(sender, reply, files)
         return True
 
@@ -782,6 +860,7 @@ def main(argv: list[str] | None = None) -> int:
     app.ack_enabled = cfg["ack"]
     app.progress_enabled = cfg["progress"]
     app.progress_interval = cfg["progress_interval"]
+    app.sync_reasoning = cfg["sync_reasoning"]
     app.journal = EventJournal(os.environ.get("KGSTOCK_FS_JOURNAL") or None)
     if app.journal.enabled:
         app.start_names_worker()
@@ -789,7 +868,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(f"✅ 配置就绪：app_id={cfg['app_id']} 白名单 {len(app.allowed_open_ids)} 人"
               f"（管理员 {len(app.admin_open_ids)} 人，审批模式{'开' if app.admin_open_ids else '关'}）"
-              f"，worker {cfg['workers']} 个，准入名单 {app.users.path}，LLM 存档可用。"
+              f"，worker {cfg['workers']} 个，进展同步{'全量推理过程' if cfg['sync_reasoning'] else '仅重要节点'}，"
+              f"准入名单 {app.users.path}，LLM 存档可用。"
               "（--dry-run 未连飞书）")
         return 0
 
