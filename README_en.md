@@ -67,7 +67,9 @@ pip install -e ".[feishu-voice]"   # Feishu voice input
 
 Copy `.env.example` to `.env` and set the API key of your provider (OpenAI / Anthropic / DeepSeek / MiniMax / Zhipu / Tongyi / Kimi (Moonshot) / OpenRouter, plus OpenAI-compatible endpoints and Azure):
 
-> **New in v1.0.2: Kimi (Moonshot) provider.** Pick "Kimi (Moonshot)" in the Web sidebar / CLI provider list and set `MOONSHOT_API_KEY=sk-xxx` in `.env` (apply at https://platform.moonshot.cn/). Default endpoint `https://api.moonshot.cn/v1`, no Base URL needed; common model IDs: kimi-k2-0905-preview, kimi-latest, moonshot-v1-32k / -128k.
+> **New in v1.0.2: Kimi (Moonshot) provider.** Pick "Kimi (Moonshot)" in the Web sidebar / CLI provider list and set `MOONSHOT_API_KEY=sk-xxx` in `.env` (apply at https://platform.moonshot.cn/). Default endpoint `https://api.moonshot.cn/v1`, no Base URL needed; common model IDs: kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3 (the K2 series retires end of Dec 2026).
+>
+> **v1.0.3**: the chat main window and the Feishu monitor now pick models from a per-provider dropdown ("Custom model ID" as the last entry for manual input, matching the analy sidebar); switching the provider in either UI now auto-switches to the new provider's default model, so a stale model name is never sent to the wrong endpoint. The dropdown catalog was also refreshed to the latest Dec-2026 lineups (DeepSeek `deepseek-flash`/`deepseek-v4-pro`, Kimi K3.1, GLM-5.3, Qwen4 Max, MiniMax M3, Claude Opus 5.5, Grok 4.5, GPT-6 Astra, Gemini 4, etc.; anything uncertain can still be typed via Custom).
 
 ```bash
 cp .env.example .env

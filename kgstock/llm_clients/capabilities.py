@@ -72,6 +72,9 @@ _DEFAULT = ModelCapabilities(
 _BY_ID: dict[str, ModelCapabilities] = {
     "deepseek-chat": _DEEPSEEK_CHAT,
     "deepseek-reasoner": _DEEPSEEK_THINKING,
+    # Official current name (V4.1-Flash-1017); same family as deepseek-v4-*:
+    # thinking by default, tool_choice rejected.
+    "deepseek-flash": _DEEPSEEK_THINKING,
     "deepseek-v4-flash": _DEEPSEEK_THINKING,
     "deepseek-v4-pro": _DEEPSEEK_THINKING,
     "MiniMax-M2": _MINIMAX_THINKING,

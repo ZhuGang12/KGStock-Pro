@@ -9,83 +9,79 @@ ProviderModeOptions = Dict[str, Dict[str, List[ModelOption]]]
 
 
 MODEL_OPTIONS: ProviderModeOptions = {
+    # 2026-12-03 refresh: current public lineups per vendor docs (see KGStock CHANGELOG).
     "openai": {
         "quick": [
             ("GPT-5.4 Mini - Fast, strong coding and tool use", "gpt-5.4-mini"),
             ("GPT-5.4 Nano - Cheapest, high-volume tasks", "gpt-5.4-nano"),
-            ("GPT-5.4 - Latest frontier, 1M context", "gpt-5.4"),
-            ("GPT-4.1 - Smartest non-reasoning model", "gpt-4.1"),
+            ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("GPT-5.4 - Latest frontier, 1M context", "gpt-5.4"),
-            ("GPT-5.2 - Strong reasoning, cost-effective", "gpt-5.2"),
-            ("GPT-5.4 Mini - Fast, strong coding and tool use", "gpt-5.4-mini"),
-            ("GPT-5.4 Pro - Most capable, expensive ($30/$180 per 1M tokens)", "gpt-5.4-pro"),
+            ("GPT-6 Astra - Latest frontier, agentic coding, 1M ctx", "gpt-6-astra"),
+            ("GPT-5.6 Sol - Previous-gen flagship, 1M ctx", "gpt-5.6-sol"),
+            ("GPT-5.4 Pro - Most capable 5.4, expensive ($30/$180 per 1M tokens)", "gpt-5.4-pro"),
+            ("Custom model ID", "custom"),
         ],
     },
     "anthropic": {
         "quick": [
-            ("Claude Sonnet 4.6 - Best speed and intelligence balance", "claude-sonnet-4-6"),
+            ("Claude Sonnet 5.5 - Best speed and intelligence balance", "claude-sonnet-5-5"),
             ("Claude Haiku 4.5 - Fast, near-instant responses", "claude-haiku-4-5"),
-            ("Claude Sonnet 4.5 - Agents and coding", "claude-sonnet-4-5"),
+            ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("Claude Opus 4.6 - Most intelligent, agents and coding", "claude-opus-4-6"),
-            ("Claude Opus 4.5 - Premium, max intelligence", "claude-opus-4-5"),
-            ("Claude Sonnet 4.6 - Best speed and intelligence balance", "claude-sonnet-4-6"),
-            ("Claude Sonnet 4.5 - Agents and coding", "claude-sonnet-4-5"),
+            ("Claude Opus 5.5 - Latest flagship ($4/$20 per 1M, 1M ctx)", "claude-opus-5-5"),
+            ("Claude Opus 5 - Previous Opus flagship", "claude-opus-5"),
+            ("Claude Sonnet 4.6 - Prior-gen sonnet, stable", "claude-sonnet-4-6"),
+            ("Custom model ID", "custom"),
         ],
     },
     "google": {
         "quick": [
-            ("Gemini 3 Flash - Next-gen fast", "gemini-3-flash-preview"),
-            ("Gemini 2.5 Flash - Balanced, stable", "gemini-2.5-flash"),
-            ("Gemini 3.1 Flash Lite - Most cost-efficient", "gemini-3.1-flash-lite-preview"),
-            ("Gemini 2.5 Flash Lite - Fast, low-cost", "gemini-2.5-flash-lite"),
+            ("Gemini 3.8 Flash - Latest fast tier, 1M ctx", "gemini-3.8-flash"),
+            ("Gemini 4 Hydrogen - New-gen entry reasoning, lower cost", "gemini-4-hydrogen"),
+            ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("Gemini 3.1 Pro - Reasoning-first, complex workflows", "gemini-3.1-pro-preview"),
-            ("Gemini 3 Flash - Next-gen fast", "gemini-3-flash-preview"),
-            ("Gemini 2.5 Pro - Stable pro model", "gemini-2.5-pro"),
-            ("Gemini 2.5 Flash - Balanced, stable", "gemini-2.5-flash"),
+            ("Gemini 4 Neon - Newest flagship, top agentic scores (1M ctx)", "gemini-4-neon"),
+            ("Gemini 4 Carbon - Flagship workhorse", "gemini-4-carbon"),
+            ("Gemini 4 Argon - Flagship variant, long-context strength", "gemini-4-argon"),
+            ("Custom model ID", "custom"),
         ],
     },
     "xai": {
         "quick": [
-            ("Grok 4.1 Fast (Non-Reasoning) - Speed optimized, 2M ctx", "grok-4-1-fast-non-reasoning"),
-            ("Grok 4 Fast (Non-Reasoning) - Speed optimized", "grok-4-fast-non-reasoning"),
-            ("Grok 4.1 Fast (Reasoning) - High-performance, 2M ctx", "grok-4-1-fast-reasoning"),
-        ],
-        "deep": [
-            ("Grok 4 - Flagship model", "grok-4-0709"),
-            ("Grok 4.1 Fast (Reasoning) - High-performance, 2M ctx", "grok-4-1-fast-reasoning"),
-            ("Grok 4 Fast (Reasoning) - High-performance", "grok-4-fast-reasoning"),
-            ("Grok 4.1 Fast (Non-Reasoning) - Speed optimized, 2M ctx", "grok-4-1-fast-non-reasoning"),
-        ],
-    },
-    "deepseek": {
-        "quick": [
-            ("DeepSeek V4 Flash - Latest V4 fast model", "deepseek-v4-flash"),
-            ("DeepSeek V3.2", "deepseek-chat"),
+            ("Grok 4.5 - Current flagship, configurable reasoning (500K ctx)", "grok-4.5"),
             ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("DeepSeek V4 Pro - Latest V4 flagship model", "deepseek-v4-pro"),
-            ("DeepSeek V3.2 (thinking)", "deepseek-reasoner"),
-            ("DeepSeek V3.2", "deepseek-chat"),
+            ("Grok 4.5 - Current flagship, agentic tool calling", "grok-4.5"),
+            ("Custom model ID", "custom"),
+        ],
+    },
+    "deepseek": {
+        # Official lineup is now deepseek-flash (V4.1-Flash-1017) + deepseek-v4-pro;
+        # legacy names below are still accepted but served by the new models.
+        "quick": [
+            ("DeepSeek Flash - Current canonical model (V4.1-Flash), 1M ctx", "deepseek-flash"),
+            ("Custom model ID", "custom"),
+        ],
+        "deep": [
+            ("DeepSeek V4 Pro - Flagship reasoning (V4-Pro)", "deepseek-v4-pro"),
+            ("DeepSeek Flash - Thinking default, up to 384K output", "deepseek-flash"),
+            ("DeepSeek V4 Flash - Legacy alias (retired, served by Flash 1017)", "deepseek-v4-flash"),
             ("Custom model ID", "custom"),
         ],
     },
     "qwen": {
         "quick": [
-            ("Qwen 3.5 Flash", "qwen3.5-flash"),
-            ("Qwen Plus", "qwen-plus"),
+            ("Qwen 3.8 Flash - Latest fast tier", "qwen3.8-flash"),
+            ("Qwen 3.7 Plus - Speed/cost balanced", "qwen3.7-plus"),
             ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("Qwen 3.6 Plus", "qwen3.6-plus"),
-            ("Qwen 3.5 Plus", "qwen3.5-plus"),
-            ("Qwen 3 Max", "qwen3-max"),
+            ("Qwen4 Max - New-gen flagship for complex reasoning & coding", "qwen4-max"),
+            ("Qwen 3.7 Plus - Balanced pro tier", "qwen3.7-plus"),
             ("Custom model ID", "custom"),
         ],
     },
@@ -106,29 +102,27 @@ MODEL_OPTIONS: ProviderModeOptions = {
         ],
     },
     "kimi": {
+        # K2 series retires end of Dec 2026; K3.1 Pro (always-thinking) is current.
         "quick": [
-            ("Kimi K2 0905 Preview - Flagship MoE, fast", "kimi-k2-0905-preview"),
-            ("Kimi Latest - Auto-routes to the newest Kimi", "kimi-latest"),
-            ("Moonshot V1 32K - Stable long-context workhorse", "moonshot-v1-32k"),
+            ("Kimi K3.1 Pro Highspeed - Same intelligence, 2-3x faster", "kimi-k3.1-pro-highspeed"),
+            ("Kimi K3 - Previous flagship, 1M ctx", "kimi-k3"),
             ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("Kimi K2 0905 Preview (thinking) - Flagship reasoning", "kimi-k2-0905-preview"),
-            ("Moonshot V1 128K - Longest context", "moonshot-v1-128k"),
-            ("Kimi Latest - Auto-routes to the newest Kimi", "kimi-latest"),
+            ("Kimi K3.1 Pro - Flagship 3T MoE, always-thinking, 1M ctx", "kimi-k3.1-pro"),
+            ("Kimi K3 - Previous flagship, 1M ctx", "kimi-k3"),
             ("Custom model ID", "custom"),
         ],
     },
     "minimax": {
         "quick": [
-            ("MiniMax-M2.7-highspeed - Latest fast model", "MiniMax-M2.7-highspeed"),
-            ("MiniMax-M2.5-highspeed - Stable fast model", "MiniMax-M2.5-highspeed"),
+            ("MiniMax-M3.1-Flash - Fast agentic multimodal, 1M ctx", "MiniMax-M3.1-Flash"),
+            ("MiniMax-M2.7-highspeed - Prior-gen fast model", "MiniMax-M2.7-highspeed"),
             ("Custom model ID", "custom"),
         ],
         "deep": [
-            ("MiniMax-M2.7 - Latest flagship model", "MiniMax-M2.7"),
-            ("MiniMax-M2.5 - Stable flagship model", "MiniMax-M2.5"),
-            ("MiniMax-M2.7-highspeed - Fast alternative", "MiniMax-M2.7-highspeed"),
+            ("MiniMax-M3 - Flagship agentic/coding, 1M ctx, multimodal", "MiniMax-M3"),
+            ("MiniMax-M2.7 - Prior-gen flagship model", "MiniMax-M2.7"),
             ("Custom model ID", "custom"),
         ],
     },

@@ -308,6 +308,12 @@ def _render_analysis_controls(raw_ticker: str, trade_date_value: date) -> None:
         st.caption("正在停止并清空，收尾完成后可重新开始。")
 
 
+def _reset_model_indices() -> None:
+    """换供应商时把快速/深度两个模型下拉重置到新列表第一项（该供应商默认型号）。"""
+    st.session_state["quick_model_idx"] = 0
+    st.session_state["deep_model_idx"] = 0
+
+
 def _render_llm_config() -> None:
     """Render LLM provider and model selection controls."""
 
@@ -317,6 +323,7 @@ def _render_llm_config() -> None:
         format_func=lambda i: _PROVIDER_DISPLAY[i],
         key="llm_provider_idx",
         help="选择你配置了 API Key 的供应商",
+        on_change=_reset_model_indices,
     )
     provider_key = _PROVIDER_KEYS[provider_idx]
     st.session_state["llm_provider"] = provider_key

@@ -67,7 +67,9 @@ pip install -e ".[feishu-voice]"  # 飞书语音输入
 
 复制 `.env.example` 为 `.env` 并填入所用供应商的 API key（OpenAI / Anthropic / DeepSeek / MiniMax / 智谱 / 通义 / Kimi（月之暗面）/ OpenRouter 等，支持 OpenAI 兼容端点与 Azure）：
 
-> **v1.0.2 新增 Kimi（Moonshot，月之暗面）供应商**：Web 侧栏 / CLI 的模型供应商直接选「Kimi（月之暗面 Moonshot）」，`.env` 填 `MOONSHOT_API_KEY=sk-xxx`（申请地址 https://platform.moonshot.cn/ ）。默认端点 `https://api.moonshot.cn/v1`，无需填 Base URL；常用模型 ID：kimi-k2-0905-preview、kimi-latest、moonshot-v1-32k / -128k。
+> **v1.0.2 新增 Kimi（Moonshot，月之暗面）供应商**：Web 侧栏 / CLI 的模型供应商直接选「Kimi（月之暗面 Moonshot）」，`.env` 填 `MOONSHOT_API_KEY=sk-xxx`（申请地址 https://platform.moonshot.cn/ ）。默认端点 `https://api.moonshot.cn/v1`，无需填 Base URL；常用模型 ID：kimi-k3.1-pro、kimi-k3.1-pro-highspeed、kimi-k3（K2 系列 2026-12 底下线）。
+>
+> **v1.0.3**：chat 主窗口与飞书监控台的模型选择改为按供应商下拉候选（末项「Custom model ID」手动输入，与 analy 侧栏一致）；且两边切换供应商时都会自动切到新供应商的默认型号，不会再拿上一家的型号去请求新端点。同时把下拉目录刷新为各厂商 2026-12 最新型号（DeepSeek `deepseek-flash`/`deepseek-v4-pro`、Kimi K3.1、GLM-5.3、Qwen4 Max、MiniMax M3、Claude Opus 5.5、Grok 4.5、GPT-6 Astra、Gemini 4 等；拿不准的仍可手填 Custom）。
 
 ```bash
 cp .env.example .env

@@ -382,7 +382,7 @@ class KGStockGraph:
             if not isinstance(spec, dict) or not spec.get("model"):
                 raise ValueError(
                     f"role_llms['{role}'] 必须是带 model 的字典，"
-                    f'例如 {{"provider": "deepseek", "model": "deepseek-chat"}}。'
+                    f'例如 {{"provider": "deepseek", "model": "deepseek-flash"}}。'
                 )
             provider = spec.get("provider") or main_provider
             provider_norm = provider.strip().lower()

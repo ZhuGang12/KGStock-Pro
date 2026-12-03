@@ -9,7 +9,12 @@ from pathlib import Path
 
 import streamlit as st
 
-from web.components.sidebar import _CUSTOM_MODEL_SENTINEL, _PROVIDERS
+from kgstock.llm_clients.model_catalog import MODEL_OPTIONS
+from web.components.sidebar import (
+    _CUSTOM_MODEL_SENTINEL,
+    _PROVIDERS,
+    _resolve_model_value,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +81,21 @@ def validate_chat_model(cfg: dict) -> str | None:
     return None
 
 
+def _seed_model_index(saved_provider: str, saved_model: str, provider: str, values: list[str]) -> int:
+    """把存档模型 ID 翻回下拉索引：同供应商命中候选选该项，未命中但有 Custom 选 Custom，否则首项。"""
+    if saved_provider == provider and saved_model:
+        if saved_model in values:
+            return values.index(saved_model)
+        if _CUSTOM_MODEL_SENTINEL in values:
+            return values.index(_CUSTOM_MODEL_SENTINEL)
+    return 0
+
+
+def _sync_model_with_provider() -> None:
+    """换供应商时把模型下拉重置到第一项（该供应商默认型号）。"""
+    st.session_state["chat_model_idx"] = 0
+
+
 def render_llm_config() -> dict:
     """渲染侧栏大模型连接设置，返回 {llm_provider, chat_model, llm_base_url}。"""
     saved = load_saved_config()
@@ -86,18 +106,39 @@ def render_llm_config() -> dict:
     except ValueError:
         provider_idx = _PROVIDER_KEYS.index(DEFAULT_PROVIDER)
     provider_label = st.selectbox(
-        "模型供应商", _PROVIDER_DISPLAY, index=provider_idx, key="chat_provider_idx"
+        "模型供应商", _PROVIDER_DISPLAY, index=provider_idx, key="chat_provider_idx",
+        on_change=_sync_model_with_provider,
     )
     provider = _PROVIDER_KEYS[_PROVIDER_DISPLAY.index(provider_label)]
 
+    # 渲染前用上次存档的 ID 播种 widget 键：命中当前供应商候选 → 选中该项；
+    # 未命中的存档 ID（用户手填过）→ 落到「Custom model ID」并预填。
     saved_model = str(saved.get("chat_model") or "").strip()
     if saved_model and "custom_chat_model" not in st.session_state:
         st.session_state["custom_chat_model"] = saved_model
-    model = st.text_input(
-        "自定义模型 ID",
-        key="custom_chat_model",
-        placeholder="填该供应商实际支持的模型 ID，例: deepseek-v4-pro",
-    ).strip()
+    options = MODEL_OPTIONS.get(provider)
+    if options:
+        quick_options = options["quick"]
+        labels = [label for label, _ in quick_options]
+        values = [value for _, value in quick_options]
+        if "chat_model_idx" not in st.session_state:
+            st.session_state["chat_model_idx"] = _seed_model_index(
+                str(saved.get("llm_provider") or ""), saved_model, provider, values
+            )
+        selected = st.selectbox(
+            "模型",
+            range(len(quick_options)),
+            format_func=lambda i: labels[i],
+            key="chat_model_idx",
+            help="所选供应商的候选模型；没有合适的选「Custom model ID」再手动填写",
+        )
+        model = _resolve_model_value(values[selected], "custom_chat_model", "模型 ID")
+    else:
+        model = st.text_input(
+            "自定义模型 ID",
+            key="custom_chat_model",
+            placeholder="填该供应商实际支持的模型 ID，例: deepseek-v4-pro",
+        ).strip()
 
     base_url = st.text_input(
         "API Base URL（可选）",
