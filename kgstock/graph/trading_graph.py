@@ -38,6 +38,7 @@ from kgstock.dataflows.missing_data import (
 
 from kgstock.agents.utils.agent_utils import (
     get_stock_data,
+    get_stock_data_clamped,
     get_indicators,
     get_fundamentals,
     get_balance_sheet,
@@ -490,7 +491,7 @@ class KGStockGraph:
         return {
             "market": ToolNode(
                 [
-                    get_stock_data,
+                    get_stock_data_clamped,
                     get_indicators,
                 ],
                 handle_tool_errors=True,

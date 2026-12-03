@@ -2991,6 +2991,40 @@ def get_concept_blocks(
         return f"Error fetching concept blocks for {code}: {str(e)}"
 
 
+def _sina_fund_flow_daily(code: str) -> list[tuple]:
+    """新浪个股日级资金流兜底源，返回升序 [(日期, 主力, 小单, 中单, 大单, 超大单)]，单位元。
+
+    接口按最新在前返回；netamount 是全部单类净流入之和（全天净额），
+    "主力"对应 r0_net(超大)+r1_net(大)，分类阈值与东财略有出入。
+    """
+    url = (
+        "https://vip.stock.finance.sina.com.cn/quotes_service/api/"
+        "json_v2.php/MoneyFlow.ssl_qsfx_lscjfb"
+    )
+    params = {
+        "page": 1, "num": 100, "sort": "opendate", "asc": 0,
+        "daima": _sina_stock_code(code),
+    }
+    headers = {"User-Agent": _UA, "Referer": "https://finance.sina.com.cn/"}
+    r = _requests.get(url, params=params, headers=headers, timeout=15)
+    r.raise_for_status()
+    rows = _json.loads(r.text) or []
+
+    out = []
+    for row in reversed(rows):
+        try:
+            super_ = float(row["r0_net"])
+            large = float(row["r1_net"])
+            mid = float(row["r2_net"])
+            small = float(row["r3_net"])
+            out.append(
+                (str(row["opendate"])[:10], super_ + large, small, mid, large, super_)
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
 def get_fund_flow(
     ticker: Annotated[str, "A-stock code"],
     curr_date: Annotated[str, "Date YYYY-MM-DD"],
@@ -2998,10 +3032,12 @@ def get_fund_flow(
         bool, "Include historical daily fund flow (last 20 days)"
     ] = True,
 ) -> str:
-    """Get individual stock fund flow from 东财 push2.
+    """Get individual stock fund flow from 东财 push2/push2his.
 
     Realtime: minute-level main/large/medium/small/super order net inflow.
-    History: daily net inflow for 20 trading days (push2his).
+    History: daily net inflow for 20 trading days (push2his; falls back to
+    Sina ssl_qsfx_lscjfb when the EM endpoint is breaker-blocked — main force
+    there means super+large orders, thresholds slightly differ).
 
     V0.2.7: replaced 百度 PAE (fundflow/fundsortlist, offline since 2026-05)
     with 东财 push2 fund flow API.
@@ -3010,7 +3046,7 @@ def get_fund_flow(
     secid = f"1.{code}" if code.startswith("6") else f"0.{code}"
     lines = [
         f"# Fund Flow for {code} (A-stock)",
-        f"# Source: 东财 push2 (Eastmoney)",
+        f"# Source: 东财 push2/push2his（日级熔断开时兜底新浪）",
         f"# Retrieved: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         "",
     ]
@@ -3022,19 +3058,23 @@ def get_fund_flow(
             f"那是今天的盘中数据，不是 {curr_date} 当天的。）\n"
         )
 
-    try:
-        url_rt = "https://push2.eastmoney.com/api/qt/stock/fflow/kline/get"
-        params_rt = {
-            "secid": secid, "klt": 1,
-            "fields1": "f1,f2,f3,f7",
-            "fields2": "f51,f52,f53,f54,f55,f56,f57",
-        }
-        klines = []
-        if not historical:
+    rt_err = None
+    klines = []
+    if not historical:
+        try:
+            url_rt = "https://push2.eastmoney.com/api/qt/stock/fflow/kline/get"
+            params_rt = {
+                "secid": secid, "klt": 1,
+                "fields1": "f1,f2,f3,f7",
+                "fields2": "f51,f52,f53,f54,f55,f56,f57",
+            }
             r = _em_get(url_rt, params=params_rt, timeout=10)
             d = r.json()
-            klines = d.get("data", {}).get("klines", [])
+            klines = (d.get("data") or {}).get("klines") or []
+        except Exception as e:
+            rt_err = _conn_error_brief(e)
 
+    try:
         if klines:
             lines.append(
                 "## Realtime Minute Flow "
@@ -3065,63 +3105,111 @@ def get_fund_flow(
                         "Signal: Net main force OUTFLOW (bearish)"
                     )
         else:
-            lines.append(
-                "No realtime fund flow (non-trading hours or holiday)"
-            )
-
-        if include_history:
-            url_hist = (
-                "https://push2his.eastmoney.com"
-                "/api/qt/stock/fflow/daykline/get"
-            )
-            hist_limit = 20
-            if historical:
-                gap_days = (_market_today() - datetime.strptime(
-                    str(curr_date)[:10], "%Y-%m-%d").date()).days
-                hist_limit = min(500, 20 + int(gap_days * 0.7) + 20)
-            params_hist = {
-                "secid": secid, "lmt": hist_limit, "klt": 101,
-                "fields1": "f1,f2,f3,f7",
-                "fields2": "f51,f52,f53,f54,f55,f56,f57",
-            }
-            rh = _em_get(url_hist, params=params_hist, timeout=10)
-            dh = rh.json()
-            hist_klines = dh.get("data", {}).get("klines", [])
-
-            if historical:
-                cutoff = str(curr_date)[:10]
-                hist_klines = [
-                    k for k in hist_klines if k.split(",")[0][:10] <= cutoff
-                ]
-                hist_klines = hist_klines[-20:]
-
-            if historical and not hist_klines:
+            if rt_err:
+                lines.append(f"实时分钟资金流不可用（{rt_err}）")
+            else:
                 lines.append(
-                    f"\n## Historical Daily Fund Flow\n"
-                    f"（{str(curr_date)[:10]} 及之前的资金流未能取到：该接口只提供"
-                    f"从今天回溯的窗口，分析日过早时可能已超出可回溯范围。）"
+                    "No realtime fund flow (non-trading hours or holiday)"
                 )
-            elif hist_klines:
+
+        hist_rows = []  # 升序 (日期, 主力, 小单, 中单, 大单, 超大单)，元
+        hist_source = "东财 push2his"
+        hist_err = None
+        if include_history:
+            try:
+                url_hist = (
+                    "https://push2his.eastmoney.com"
+                    "/api/qt/stock/fflow/daykline/get"
+                )
+                hist_limit = 20
+                if historical:
+                    gap_days = (_market_today() - datetime.strptime(
+                        str(curr_date)[:10], "%Y-%m-%d").date()).days
+                    hist_limit = min(500, 20 + int(gap_days * 0.7) + 20)
+                params_hist = {
+                    "secid": secid, "lmt": hist_limit, "klt": 101,
+                    "fields1": "f1,f2,f3,f7",
+                    "fields2": "f51,f52,f53,f54,f55,f56,f57",
+                }
+                rh = _em_get(url_hist, params=params_hist, timeout=10)
+                dh = rh.json()
+                for k in (dh.get("data") or {}).get("klines") or []:
+                    parts = k.split(",")
+                    if len(parts) >= 6:
+                        hist_rows.append(
+                            (parts[0][:10], *(float(x) for x in parts[1:6]))
+                        )
+            except Exception as e:
+                hist_err = _conn_error_brief(e)
+
+            if hist_err is not None:
+                try:
+                    sina_rows = _sina_fund_flow_daily(code)
+                    if sina_rows:
+                        hist_rows = sina_rows
+                        hist_source = (
+                            "新浪（兜底源，主力=超大单+大单净流入，"
+                            "分类阈值与东财略有出入）"
+                        )
+                        hist_err = None
+                    else:
+                        hist_err = f"{hist_err}；新浪兜底亦未返回数据"
+                except Exception as e2:
+                    hist_err = (
+                        f"{hist_err}；新浪兜底也失败：{_conn_error_brief(e2)}"
+                    )
+
+            if historical and hist_rows:
+                cutoff = str(curr_date)[:10]
+                hist_rows = [r for r in hist_rows if r[0] <= cutoff][-20:]
+
+            if hist_rows:
                 lines.append(
                     f"\n## Historical Daily Fund Flow "
-                    f"(last {len(hist_klines)} trading days"
+                    f"(last {len(hist_rows)} trading days"
                     + (f", 截至 {str(curr_date)[:10]}" if historical else "")
-                    + ")"
+                    + f"; 来源: {hist_source})"
                 )
                 lines.append(
                     "Date | 主力净流入(万) | 大单(万) "
                     "| 中单(万) | 小单(万) | 超大单(万)"
                 )
-                for line in hist_klines:
-                    parts = line.split(",")
-                    if len(parts) >= 6:
+                for row in hist_rows:
+                    lines.append(
+                        f"  {row[0]} "
+                        f"| main={row[1]/1e4:.0f} "
+                        f"| large={row[4]/1e4:.0f} "
+                        f"| mid={row[3]/1e4:.0f} "
+                        f"| small={row[2]/1e4:.0f} "
+                        f"| super={row[5]/1e4:.0f}"
+                    )
+            elif hist_err is not None:
+                lines.append(
+                    f"\n## Historical Daily Fund Flow\n"
+                    f"（{str(curr_date)[:10]} 及之前的资金流未能取到：{hist_err}。）"
+                )
+            elif historical:
+                lines.append(
+                    f"\n## Historical Daily Fund Flow\n"
+                    f"（{str(curr_date)[:10]} 及之前的资金流未能取到：该接口只提供"
+                    f"从今天回溯的窗口，分析日过早时可能已超出可回溯范围。）"
+                )
+
+            if not historical and not klines and hist_rows:
+                last = hist_rows[-1]
+                if last[0] == _market_today().isoformat():
+                    main_net = last[1]
+                    lines.append(
+                        f"\nClose: 主力净流入={main_net/1e4:.0f}万元"
+                        f"（取自日级当日累计，分钟级不可用）"
+                    )
+                    if main_net > 0:
                         lines.append(
-                            f"  {parts[0]} "
-                            f"| main={float(parts[1])/1e4:.0f} "
-                            f"| large={float(parts[4])/1e4:.0f} "
-                            f"| mid={float(parts[3])/1e4:.0f} "
-                            f"| small={float(parts[2])/1e4:.0f} "
-                            f"| super={float(parts[5])/1e4:.0f}"
+                            "Signal: Net main force INFLOW (bullish)"
+                        )
+                    elif main_net < 0:
+                        lines.append(
+                            "Signal: Net main force OUTFLOW (bearish)"
                         )
 
         return "\n".join(lines)

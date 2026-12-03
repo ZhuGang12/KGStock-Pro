@@ -3,7 +3,7 @@ from kgstock.agents.utils.agent_utils import (
     build_instrument_context,
     get_indicators,
     get_language_instruction,
-    get_stock_data,
+    get_stock_data_clamped,
 )
 from kgstock.dataflows.config import get_config
 
@@ -14,9 +14,15 @@ def create_market_analyst(llm):
         current_date = state["trade_date"]
         instrument_context = build_instrument_context(state["company_of_interest"])
         lookback = get_config().get("market_lookback_days") or 30
+        window_start = get_config().get("market_start_date")
+        start_hint = (
+            f"{window_start}（用户指定的数据起始日期，系统会强制生效，不要自行另算）"
+            if window_start
+            else f"（分析日往前推 {lookback} 天）"
+        )
 
         tools = [
-            get_stock_data,
+            get_stock_data_clamped,
             get_indicators,
         ]
 
@@ -56,7 +62,7 @@ MACD 类：
 操作要求：
 1. **必须**先调用 get_stock_data 获取 K 线数据（CSV 含 Turnover(%) 换手率列）
 2. 再调用 get_indicators 获取选定指标（参数名使用上述英文标识符，否则调用会失败）
-3. 调用 get_stock_data 和 get_indicators 时，**look_back_days 参数一律传 {lookback}**（这是用户指定的分析回溯区间，覆盖工具默认值），确保分析覆盖用户想看的时间窗口
+3. 调用 get_stock_data 时 start_date 填 {start_hint}、end_date 填当前分析日期；调用 get_indicators 时 **look_back_days 一律传 {lookback}**（这是用户指定的分析回溯区间），确保分析覆盖用户想看的时间窗口
 4. 撰写详细的技术分析报告，包含具体数值和技术信号研判结论（仅供研究参考，不构成投资建议）
 5. 报告末尾附 Markdown 表格汇总关键技术信号和结论
 

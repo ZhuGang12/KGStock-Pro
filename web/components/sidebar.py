@@ -471,6 +471,11 @@ def render_sidebar() -> None:
              "用于「按月」或自定义时段分析；留默认即分析当月至今。",
     )
     st.session_state["market_lookback_days"] = max((trade_date - start_date).days, 5)
+    # The picked start date itself goes to the config: the technical analyst's
+    # get_stock_data start_date is enforced in code (no model date arithmetic).
+    st.session_state["market_start_date"] = (
+        start_date.strftime("%Y-%m-%d") if start_date < trade_date else None
+    )
     if start_date >= trade_date:
         st.caption("⚠️ 起始日期应早于分析日期，已按最小窗口（5 天）处理。")
 

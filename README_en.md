@@ -42,7 +42,7 @@ All are direct public endpoints; no third-party database dependency:
 | mootdx | TCP 7709 | K-lines, financial snapshots, F10 text |
 | Tencent Finance | HTTP | Real-time valuation, batch quotes, K-line fallback |
 | East Money | HTTP | Dragon-Tiger List, lock-up expiry, sectors, institutional holdings, capital flow, news |
-| Sina Finance | HTTP | K-line history, three financial statements |
+| Sina Finance | HTTP | K-line history, three financial statements, individual-stock fund flow fallback (when East Money fflow endpoints are blocked) |
 | 10jqka (THS) | HTTP | Consensus EPS, hot-stock themes, industry-board fallback |
 | CLS | HTTP | Global financial news flash |
 | Baidu Stock | HTTP | Concept-block membership |

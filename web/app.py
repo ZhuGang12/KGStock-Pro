@@ -166,6 +166,7 @@ def _build_config() -> dict:
         "signal_data": "a_stock",
     }
     config["market_lookback_days"] = st.session_state.get("market_lookback_days")
+    config["market_start_date"] = st.session_state.get("market_start_date")
     config["max_debate_rounds"] = 1
     config["max_risk_discuss_rounds"] = 1
     config["checkpoint_enabled"] = True

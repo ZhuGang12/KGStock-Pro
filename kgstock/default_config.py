@@ -34,6 +34,10 @@ DEFAULT_CONFIG = {
     "memory_context_enabled": True,
     "output_language": "Chinese",
     "market_lookback_days": None,
+    # Window start date (YYYY-MM-DD) picked by the user. When set, the market
+    # analyst's get_stock_data call is forced to this start_date in code
+    # (core_stock_tools.get_stock_data_clamped); None disables the clamp.
+    "market_start_date": None,
     "max_debate_rounds": 1,
     "max_risk_discuss_rounds": 1,
     "max_recur_limit": 100,
