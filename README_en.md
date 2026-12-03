@@ -65,7 +65,9 @@ pip install -e ".[feishu-voice]"   # Feishu voice input
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set the API key of your provider (OpenAI / Anthropic / DeepSeek / MiniMax / Zhipu / Tongyi / OpenRouter, plus OpenAI-compatible endpoints and Azure):
+Copy `.env.example` to `.env` and set the API key of your provider (OpenAI / Anthropic / DeepSeek / MiniMax / Zhipu / Tongyi / Kimi (Moonshot) / OpenRouter, plus OpenAI-compatible endpoints and Azure):
+
+> **New in v1.0.2: Kimi (Moonshot) provider.** Pick "Kimi (Moonshot)" in the Web sidebar / CLI provider list and set `MOONSHOT_API_KEY=sk-xxx` in `.env` (apply at https://platform.moonshot.cn/). Default endpoint `https://api.moonshot.cn/v1`, no Base URL needed; common model IDs: kimi-k2-0905-preview, kimi-latest, moonshot-v1-32k / -128k.
 
 ```bash
 cp .env.example .env

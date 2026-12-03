@@ -105,6 +105,20 @@ MODEL_OPTIONS: ProviderModeOptions = {
             ("Custom model ID", "custom"),
         ],
     },
+    "kimi": {
+        "quick": [
+            ("Kimi K2 0905 Preview - Flagship MoE, fast", "kimi-k2-0905-preview"),
+            ("Kimi Latest - Auto-routes to the newest Kimi", "kimi-latest"),
+            ("Moonshot V1 32K - Stable long-context workhorse", "moonshot-v1-32k"),
+            ("Custom model ID", "custom"),
+        ],
+        "deep": [
+            ("Kimi K2 0905 Preview (thinking) - Flagship reasoning", "kimi-k2-0905-preview"),
+            ("Moonshot V1 128K - Longest context", "moonshot-v1-128k"),
+            ("Kimi Latest - Auto-routes to the newest Kimi", "kimi-latest"),
+            ("Custom model ID", "custom"),
+        ],
+    },
     "minimax": {
         "quick": [
             ("MiniMax-M2.7-highspeed - Latest fast model", "MiniMax-M2.7-highspeed"),

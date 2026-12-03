@@ -250,6 +250,7 @@ def select_llm_provider() -> tuple[str, str | None]:
         ("DeepSeek", "deepseek", "https://api.deepseek.com"),
         ("Qwen", "qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
         ("GLM", "glm", "https://open.bigmodel.cn/api/paas/v4/"),
+        ("Kimi (Moonshot)", "kimi", "https://api.moonshot.cn/v1"),
         ("OpenRouter", "openrouter", "https://openrouter.ai/api/v1"),
         ("OpenAI-Compatible (custom base URL / 自定义 OpenAI 兼容网关)", "openai_compatible", None),
         ("Azure OpenAI", "azure", None),

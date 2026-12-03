@@ -65,7 +65,9 @@ pip install -e ".[feishu-voice]"  # 飞书语音输入
 
 ## 配置
 
-复制 `.env.example` 为 `.env` 并填入所用供应商的 API key（OpenAI / Anthropic / DeepSeek / MiniMax / 智谱 / 通义 / OpenRouter 等，支持 OpenAI 兼容端点与 Azure）：
+复制 `.env.example` 为 `.env` 并填入所用供应商的 API key（OpenAI / Anthropic / DeepSeek / MiniMax / 智谱 / 通义 / Kimi（月之暗面）/ OpenRouter 等，支持 OpenAI 兼容端点与 Azure）：
+
+> **v1.0.2 新增 Kimi（Moonshot，月之暗面）供应商**：Web 侧栏 / CLI 的模型供应商直接选「Kimi（月之暗面 Moonshot）」，`.env` 填 `MOONSHOT_API_KEY=sk-xxx`（申请地址 https://platform.moonshot.cn/ ）。默认端点 `https://api.moonshot.cn/v1`，无需填 Base URL；常用模型 ID：kimi-k2-0905-preview、kimi-latest、moonshot-v1-32k / -128k。
 
 ```bash
 cp .env.example .env

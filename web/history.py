@@ -33,15 +33,26 @@ def get_history() -> list[dict[str, str]]:
     if not root.exists():
         return []
 
-    entries: list[dict[str, str]] = []
+    # 共用 ~/.kgstock/logs 根的多个程序各写各的 Strategy_logs 子目录，同一 ticker+date
+    # 可能落两份文件；下游（_completed_keys、侧栏按钮 key）都按 ticker+date 唯一来假定，
+    # 重复会让 st.button 撞 key（StreamlitDuplicateElementKey）。只保留 mtime 最新的一份。
+    best: dict[tuple[str, str], tuple[float, dict[str, str]]] = {}
     for log_file in root.rglob("full_states_log_*.json"):
         match = re.search(r"full_states_log_(\d{4}-\d{2}-\d{2})\.json$", log_file.name)
         if not match:
             continue
         date = match.group(1)
         ticker = log_file.parent.parent.name
-        entries.append({"ticker": ticker, "date": date, "path": str(log_file)})
+        try:
+            mtime = log_file.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        key = _completed_key(ticker, date)
+        current = best.get(key)
+        if current is None or mtime >= current[0]:
+            best[key] = (mtime, {"ticker": ticker, "date": date, "path": str(log_file)})
 
+    entries = [entry for _, entry in best.values()]
     entries.sort(key=lambda e: e["date"], reverse=True)
     return entries
 

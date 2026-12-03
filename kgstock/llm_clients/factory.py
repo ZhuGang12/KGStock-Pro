@@ -3,7 +3,7 @@ from typing import Optional
 from .base_client import BaseLLMClient
 
 _OPENAI_COMPATIBLE = (
-    "openai", "xai", "deepseek", "qwen", "glm", "ollama", "openrouter", "minimax",
+    "openai", "xai", "deepseek", "qwen", "glm", "kimi", "ollama", "openrouter", "minimax",
     "openai_compatible",
 )
 
