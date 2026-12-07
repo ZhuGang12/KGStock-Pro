@@ -152,12 +152,12 @@ st.markdown(
 
 
 def _build_config() -> dict:
+    from chat.config import load_saved_config
+    from web.components.sidebar import build_analy_model_config
+
     config = DEFAULT_CONFIG.copy()
-    config["llm_provider"] = st.session_state.get("llm_provider", "minimax")
-    config["deep_think_llm"] = st.session_state.get("deep_think_llm", "MiniMax-M2.7")
-    config["quick_think_llm"] = st.session_state.get("quick_think_llm", "MiniMax-M2.7-highspeed")
-    backend_url = (st.session_state.get("llm_base_url") or os.getenv("BACKEND_URL") or "").strip()
-    config["backend_url"] = backend_url or None
+    # analy 单模型化：读 chat llm_config.json 顶层，单模型同喂 quick/deep；订阅覆盖已删。
+    config.update(build_analy_model_config(load_saved_config()))
     config["data_vendors"] = {
         "core_stock_apis": "a_stock",
         "technical_indicators": "a_stock",
@@ -171,14 +171,6 @@ def _build_config() -> dict:
     config["max_risk_discuss_rounds"] = 1
     config["checkpoint_enabled"] = True
     config["output_language"] = "Chinese"
-    scope = st.session_state.get("subscription_scope", "off")
-    sub_model = st.session_state.get("agent_sdk_model")
-    if scope in ("deep", "all"):
-        config["deep_think_provider_override"] = "claude_agent_sdk"
-        if sub_model:
-            config["agent_sdk_model"] = sub_model
-    if scope == "all":
-        config["quick_think_provider_override"] = "claude_agent_sdk"
     return config
 
 

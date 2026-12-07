@@ -82,7 +82,7 @@ cp .env.example .env
 | `LLM_TIMEOUT` | `1050` | 单次请求超时（秒） |
 | `BACKEND_URL` | — | 可选代理网关地址 |
 
-Web UI 侧栏也可直接配置连接参数，保存于本机。
+Web UI 侧栏也可直接配置连接参数（analy 已单模型化，与 chat/feishu 共享 `~/.kgstock-chat/llm_config.json`），保存于本机。
 
 ## 使用
 

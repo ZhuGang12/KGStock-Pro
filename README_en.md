@@ -82,7 +82,7 @@ cp .env.example .env
 | `LLM_TIMEOUT` | `1050` | Per-request timeout (seconds) |
 | `BACKEND_URL` | — | Optional proxy gateway URL |
 
-The Web UI sidebar can also configure connection settings, stored locally.
+The Web UI sidebar can also configure connection settings (analy is now single-model, shared with chat/feishu via `~/.kgstock-chat/llm_config.json`), stored locally.
 
 ## Usage
 

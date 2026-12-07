@@ -25,7 +25,7 @@ INPUT_CSS = """
 .kgwrap { position: fixed; bottom: 0; left: 0; right: 0; display: flex; gap: 8px;
   align-items: flex-end; padding: 10px 12px; background: #0a0a0a; border-top: 1px solid #222;
   font-family: 'Inter', -apple-system, sans-serif; z-index: 999; }
-.kgwrap textarea { flex: 1; resize: none; min-height: 38px; max-height: 160px;
+.kgwrap textarea { flex: 1; min-width: 0; resize: none; min-height: 38px; max-height: 160px;
   background: #161616; color: #f5f1eb; border: 1px solid #2a2a2a; border-radius: 8px;
   padding: 9px 12px; font-size: 15px; outline: none; }
 .kgwrap textarea:focus { border-color: #ff5a1f; box-shadow: 0 0 0 1px #ff5a1f; }
@@ -40,26 +40,42 @@ INPUT_JS = """
 // 跨渲染调用存活的可变状态（渲染函数被重复调用时只刷数据、不丢翻阅/暂停态）
 const S = { navIdx: -1, draft: "", pausePending: false, history: [], running: false, autoFocused: false };
 
-// 输入条左缘避让侧栏：fixed 定位相对浏览器视口，展开的侧栏会盖住左缘。取两个信号的最大值——
-//   ① 主内容容器 stAppViewContainer 的 rect.left（侧栏为并排 dock 布局时=侧栏右缘；overlay 模式恒 0）；
-//   ② 侧栏 aria-expanded="true" 时的 rect.right（Streamlit 新版侧栏是覆盖式浮层，此值即遮挡宽度；
-//      收起时置 0，输入条回到最左）。两种布局模式下取 max 都成立。
-// ResizeObserver 盯尺寸变化，MutationObserver 盯 aria-expanded/style（CSS 滑入动画不触发 RO，
+// 输入条左缘避让侧栏：fixed 定位相对整个浏览器视口，展开的侧栏会盖住左缘。两种布局都要让开——
+//   ① 宽屏并排（dock）：主内容区被侧栏挤到右边，其 rect.left 即避让值；
+//   ② 窄屏浮层（Streamlit 断点 md=768px 以下，低分辨率笔记本＋系统显示缩放的常见形态）：主区改成
+//      绝对定位铺满视口、left 归零，侧栏变成盖在上面的抽屉，此时只有侧栏 rect.right 是真实遮挡宽度。
+// 遮挡一律按**实际几何**判定（rect.width>0 且 rect.right>0）：收起态侧栏被 translateX(-width) 推出
+// 视口、right<=0，天然不算遮挡。旧实现另设 aria-expanded==="true" 门槛——新版侧栏是覆盖式抽屉，
+// 展开动画与锁定态下该属性会滞后/不同步，窄屏上正是因此漏算避让（＝输入条左缘被挡住的直接原因）。
+// ResizeObserver 盯尺寸变化，MutationObserver 盯 aria-expanded/style/class（CSS 滑入动画不触发 RO，
 // 属性变更后再延迟补算一次等动画落定）。L 跨渲染存活；syncLeft 幂等且值未变时不写样式。
 const L = { ro: null, mo: null, root: null, timer: 0 };
 
+// 真实遮挡宽度＝侧栏右缘；不可见或已平移出屏一律 0
+function coverRight(doc) {
+  const sb = doc.querySelector('[data-testid="stSidebar"], .stSidebar');
+  if (!sb) return 0;
+  const r = sb.getBoundingClientRect();
+  return (r.width > 0 && r.right > 0) ? Math.round(r.right) : 0;
+}
+
+// 并排布局下主内容区左缘（浮层布局恒 0，交给 coverRight）；旧版 Streamlit 的容器名一并兜底
+function mainLeft(doc) {
+  let left = 0;
+  for (const sel of ['[data-testid="stMain"]', '[data-testid="stAppViewContainer"]']) {
+    const el = doc.querySelector(sel);
+    if (el) left = Math.max(left, Math.round(el.getBoundingClientRect().left));
+  }
+  return left;
+}
+
 function syncLeft(root) {
   const doc = (root && root.ownerDocument) || document;
-  let left = 0;
-  const main = doc.querySelector('[data-testid="stAppViewContainer"]')
-    || doc.querySelector('[data-testid="stMain"]');
-  if (main) left = Math.max(left, Math.round(main.getBoundingClientRect().left));
-  const sb = doc.querySelector('[data-testid="stSidebar"], .stSidebar');
-  if (sb && sb.getAttribute("aria-expanded") === "true") {
-    const r = sb.getBoundingClientRect();
-    if (r.width > 0 && r.right > 0) left = Math.max(left, Math.round(r.right));
-  }
-  left = Math.min(left, Math.max(0, window.innerWidth - 320)); // 防病理值把输入条挤出屏幕
+  const cover = coverRight(doc);
+  let left = Math.max(cover, mainLeft(doc), 0);
+  // 病理值上限＝给输入条至少留 320px，但**下限就是遮挡宽度**：窄屏宁可把输入条挤窄，
+  // 也绝不 min 到遮挡宽度以下把它压回侧栏底下（旧写法 min(left, innerWidth-320) 在低分辨率屏必翻车）
+  left = Math.min(left, Math.max(cover, window.innerWidth - 320));
   const wrap = root.querySelector(".kgwrap");
   if (wrap && wrap.dataset.kgLeft === String(left)) return;
   if (wrap) { wrap.dataset.kgLeft = String(left); wrap.style.left = left + "px"; }
@@ -80,11 +96,11 @@ function watchLayout(root) {
   if (L.mo) L.mo.disconnect();
   L.root = root;
   L.ro = new ResizeObserver(() => scheduleSync(root));
-  const main = doc.querySelector('[data-testid="stAppViewContainer"]')
-    || doc.querySelector('[data-testid="stMain"]');
-  if (main) L.ro.observe(main);
-  const sb = doc.querySelector('[data-testid="stSidebar"], .stSidebar');
-  if (sb) L.ro.observe(sb);
+  for (const sel of ['[data-testid="stMain"]', '[data-testid="stAppViewContainer"]',
+                     '[data-testid="stSidebar"], .stSidebar']) {
+    const el = doc.querySelector(sel);
+    if (el) L.ro.observe(el);
+  }
   L.mo = new MutationObserver(() => scheduleSync(root));
   L.mo.observe(doc.documentElement, {
     subtree: true, childList: true, attributes: true,

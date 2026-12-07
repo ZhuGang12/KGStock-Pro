@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from datetime import date
-from pathlib import Path
 
 import streamlit as st
 
 from kgstock.default_config import DEFAULT_CONFIG
 from kgstock.graph.checkpointer import clear_checkpoint
-from kgstock.llm_clients.model_catalog import MODEL_OPTIONS
 from kgstock.modules import ANALYST_MODULES, DEBATE_MODULES, normalize_modules
 from web.history import (
     clear_incomplete_task,
@@ -90,8 +87,8 @@ def _render_module_controls() -> None:
     if not all_analysts:
         st.caption("辩论决策需勾选全部 7 个分析模块后才可勾选。")
 
-_LLM_CONFIG_PATH = Path(os.path.expanduser("~")) / ".kgstock" / "llm_config.json"
-_SCOPE_VALUES = ["off", "deep", "all"]
+# analy 单模型化：独立配置 ~/.kgstock/llm_config.json 弃用，侧栏 LLM 段复用 chat.config.render_llm_config
+# （单模型、读写 chat 的 ~/.kgstock-chat/llm_config.json，与 chat/feishu 共享）；映射见 build_analy_model_config。
 
 _CUSTOM_MODEL_SENTINEL = "custom"
 
@@ -99,9 +96,8 @@ _CUSTOM_MODEL_SENTINEL = "custom"
 def _resolve_model_value(value: str, text_key: str, label: str) -> str:
     """把下拉选中的模型值翻成真正要发给 API 的模型 ID。
 
-    选中哨兵项时渲染一个文本输入框、用它填的 ID——补上 CLI 已有的那一步。输入框复用
-    `custom_quick_model` / `custom_deep_model` 两个键，而这两个键本来就在配置持久化
-    清单里（`_save_llm_config` / `_load_saved_llm_config`），所以填过的 ID 会被记住。
+    选中哨兵项时渲染一个文本输入框、用它填的 ID——补上 CLI 已有的那一步。
+    analy 单模型化后侧栏复用 chat.config.render_llm_config，自定义 ID 经 custom_chat_model 键保存记住。
     """
     if value != _CUSTOM_MODEL_SENTINEL:
         return value
@@ -125,70 +121,35 @@ def validate_model_selection(config: dict | None = None) -> str | None:
     把空模型发出去（实测踩过：深模型选「Custom model ID」且留空，走续跑路径，
     收到 `but you passed .`）。
 
-    `config` 传入**真正要发出去的配置**时校验的就是最终值；不传则退回读 session_state，
-    供侧栏按钮做即时反馈。
+    `config` 传入**真正要发出去的配置**时校验的就是最终值（quick_think_llm＝单模型）；
+    不传则读 chat llm_config.json 顶层 chat_model，供侧栏按钮做即时反馈。
     """
-    source = config if config is not None else st.session_state
-    for label, key in (
-        ("快速思考模型", "quick_think_llm"),
-        ("深度思考模型", "deep_think_llm"),
-    ):
-        model = str(source.get(key) or "").strip()
-        if not model or model == _CUSTOM_MODEL_SENTINEL:
-            return (
-                f"{label}的模型 ID 没填。请在「⚙️ 模型配置」里选一个模型，"
-                "或选「Custom model ID」后填上该供应商实际支持的 ID。"
-            )
+    if config is not None:
+        model = str(config.get("quick_think_llm") or "").strip()
+    else:
+        from chat.config import load_saved_config
+        model = str(load_saved_config().get("chat_model") or "").strip()
+    if not model or model == _CUSTOM_MODEL_SENTINEL:
+        return (
+            "模型 ID 没填。请在「⚙️ 模型配置」里选一个模型，"
+            "或选「Custom model ID」后填上该供应商实际支持的 ID。"
+        )
     return None
 
 
-def _load_saved_llm_config() -> None:
-    """Restore user's last model selection into session_state defaults."""
-    try:
-        cfg = json.loads(_LLM_CONFIG_PATH.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
-        return
-    provider_key = cfg.get("llm_provider", "")
-    try:
-        idx = _PROVIDER_KEYS.index(provider_key)
-    except ValueError:
-        idx = 0
-    st.session_state.setdefault("llm_provider_idx", idx)
-    st.session_state.setdefault("quick_model_idx", cfg.get("quick_model_idx", 0))
-    st.session_state.setdefault("deep_model_idx", cfg.get("deep_model_idx", 0))
-    st.session_state.setdefault("llm_base_url", cfg.get("llm_base_url", ""))
-    scope = cfg.get("subscription_scope", "off")
-    st.session_state.setdefault("subscription_scope", scope)
-    st.session_state.setdefault(
-        "subscription_scope_idx", _SCOPE_VALUES.index(scope) if scope in _SCOPE_VALUES else 0
-    )
-    if cfg.get("agent_sdk_model"):
-        st.session_state.setdefault("agent_sdk_model", cfg["agent_sdk_model"])
-    for key in ("custom_quick_model", "custom_deep_model"):
-        if key in cfg and cfg[key]:
-            st.session_state.setdefault(key, cfg[key])
-
-
-def _save_llm_config() -> None:
-    """Persist current LLM config to disk (called before analysis)."""
-    cfg = {
-        "llm_provider": st.session_state.get("llm_provider", "minimax"),
-        "quick_model_idx": st.session_state.get("quick_model_idx", 0),
-        "deep_model_idx": st.session_state.get("deep_model_idx", 0),
-        "llm_base_url": st.session_state.get("llm_base_url", ""),
-        "subscription_scope": st.session_state.get("subscription_scope", "off"),
+def build_analy_model_config(cfg: dict) -> dict:
+    """chat llm_config.json 顶层 → analy 图模型配置片段：单模型同喂 quick/deep（full_runner 先例），
+    backend_url 侧栏优先、否则 .env BACKEND_URL。纯函数、可直测；不含订阅 override。
+    无文件 api_key 特性（key 只走 .env），图内核零改动。"""
+    model = str(cfg.get("chat_model") or "").strip()
+    out = {
+        "llm_provider": cfg.get("llm_provider", "minimax"),
+        "quick_think_llm": model,
+        "deep_think_llm": model,
     }
-    if st.session_state.get("agent_sdk_model"):
-        cfg["agent_sdk_model"] = st.session_state["agent_sdk_model"]
-    for key in ("custom_quick_model", "custom_deep_model"):
-        val = st.session_state.get(key)
-        if val:
-            cfg[key] = val
-    try:
-        _LLM_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _LLM_CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2))
-    except OSError as exc:
-        logger.warning("LLM 配置持久化失败（不影响本次分析）: %s", exc)
+    backend_url = (cfg.get("llm_base_url") or os.getenv("BACKEND_URL") or "").strip()
+    out["backend_url"] = backend_url or None
+    return out
 
 
 _PROVIDERS: list[tuple[str, str]] = [
@@ -308,130 +269,8 @@ def _render_analysis_controls(raw_ticker: str, trade_date_value: date) -> None:
         st.caption("正在停止并清空，收尾完成后可重新开始。")
 
 
-def _reset_model_indices() -> None:
-    """换供应商时把快速/深度两个模型下拉重置到新列表第一项（该供应商默认型号）。"""
-    st.session_state["quick_model_idx"] = 0
-    st.session_state["deep_model_idx"] = 0
-
-
-def _render_llm_config() -> None:
-    """Render LLM provider and model selection controls."""
-
-    provider_idx = st.selectbox(
-        "LLM 供应商",
-        range(len(_PROVIDERS)),
-        format_func=lambda i: _PROVIDER_DISPLAY[i],
-        key="llm_provider_idx",
-        help="选择你配置了 API Key 的供应商",
-        on_change=_reset_model_indices,
-    )
-    provider_key = _PROVIDER_KEYS[provider_idx]
-    st.session_state["llm_provider"] = provider_key
-
-    if provider_key in MODEL_OPTIONS:
-        quick_options = MODEL_OPTIONS[provider_key]["quick"]
-        deep_options = MODEL_OPTIONS[provider_key]["deep"]
-
-        quick_labels = [label for label, _ in quick_options]
-        quick_values = [value for _, value in quick_options]
-        deep_labels = [label for label, _ in deep_options]
-        deep_values = [value for _, value in deep_options]
-
-        quick_idx = st.selectbox(
-            "快速思考模型",
-            range(len(quick_options)),
-            format_func=lambda i: quick_labels[i],
-            key="quick_model_idx",
-            help="用于常规分析任务，速度优先",
-        )
-        st.session_state["quick_think_llm"] = _resolve_model_value(
-            quick_values[quick_idx], "custom_quick_model", "快速思考模型 ID"
-        )
-
-        deep_idx = st.selectbox(
-            "深度思考模型",
-            range(len(deep_options)),
-            format_func=lambda i: deep_labels[i],
-            key="deep_model_idx",
-            help="用于辩论/决策等需要深度推理的任务",
-        )
-        st.session_state["deep_think_llm"] = _resolve_model_value(
-            deep_values[deep_idx], "custom_deep_model", "深度思考模型 ID"
-        )
-    else:
-        custom_quick = st.text_input("快速思考模型 ID", key="custom_quick_model")
-        custom_deep = st.text_input("深度思考模型 ID", key="custom_deep_model")
-        st.session_state["quick_think_llm"] = custom_quick
-        st.session_state["deep_think_llm"] = custom_deep
-
-    base_url_required = provider_key == "openai_compatible"
-    st.text_input(
-        "API Base URL（第三方/代理" + ("·必填" if base_url_required else "，可选") + "）",
-        key="llm_base_url",
-        placeholder="例: https://your-relay.example/v1",
-        help=(
-            "通过第三方中转/代理访问模型时填写网关地址；留空则用所选供应商的官方地址。"
-            "API Key 仍从 .env 读取，每个供应商用各自的环境变量——"
-            "OpenAI=OPENAI_API_KEY、DeepSeek=DEEPSEEK_API_KEY、"
-            "通义=DASHSCOPE_API_KEY、智谱=ZHIPU_API_KEY、Kimi=MOONSHOT_API_KEY、MiniMax=MINIMAX_API_KEY、"
-            "Claude=ANTHROPIC_API_KEY、OpenRouter=OPENROUTER_API_KEY、xAI=XAI_API_KEY、"
-            "OpenAI 兼容（自定义）=OPENAI_COMPATIBLE_API_KEY（也接受 OPENAI_API_KEY）。"
-            "也可在 .env 里设 BACKEND_URL 代替此处。"
-        ),
-    )
-    if base_url_required:
-        st.caption(
-            "已选「OpenAI 兼容（自定义）」：**Base URL 必填**（你的网关，走标准 Chat "
-            "Completions），模型 ID 手动填写，Key 在 .env 设 `OPENAI_COMPATIBLE_API_KEY`。"
-        )
-
-    _scope_labels = [
-        "关闭（走上面选的供应商）",
-        "仅深度节点（Research/Portfolio）",
-        "所有节点（含 7 个工具分析师）",
-    ]
-    scope_idx = st.selectbox(
-        "个人 Claude 订阅覆盖 (Agent SDK)",
-        range(len(_scope_labels)),
-        format_func=lambda i: _scope_labels[i],
-        key="subscription_scope_idx",
-        help=(
-            "让部分/全部节点经 Claude Agent SDK 走你个人 Pro/Max 订阅额度，"
-            "而非按 token 计费。「所有节点」含 7 个工具分析师（其工具调用已桥接到订阅）。"
-            "需装 [agentsdk] 依赖，且本机 claude 已登录（或设 CLAUDE_CODE_OAUTH_TOKEN）。"
-        ),
-    )
-    scope = _SCOPE_VALUES[scope_idx]
-    st.session_state["subscription_scope"] = scope
-    if scope != "off":
-        st.session_state.setdefault("agent_sdk_model", "opus")
-        st.text_input(
-            "订阅使用的 Claude 模型",
-            key="agent_sdk_model",
-            help=(
-                "填别名 opus / sonnet（恒指向最新模型，推荐）或完整模型 id。"
-                "撞额度/失败时自动降级到上面选的供应商 + 对应模型。"
-            ),
-        )
-        if scope == "all":
-            st.caption(
-                "⚠️ 「所有节点」会把 7 个分析师 + 多空/交易员/风险辩手全部压到订阅上，"
-                "订阅是按额度限流的，跑几轮就可能撞上限。可在 config 里把 "
-                "`agent_sdk_quick_model` 设为 `sonnet` 降低消耗（默认已是）。"
-            )
-        if os.getenv("ANTHROPIC_API_KEY"):
-            st.info(
-                "检测到 ANTHROPIC_API_KEY。它**不会**泄进 Agent SDK 子进程"
-                "（已在子进程环境显式置空），所以订阅额度照常生效；"
-                "父进程保留它，是为了让 `anthropic` 仍能作为撞额度后的降级 provider。"
-                "如果你并不打算保留付费降级，可在 .env 里清掉它。"
-            )
-
-
 def render_sidebar() -> None:
     """Render the sidebar with input controls and history."""
-    _load_saved_llm_config()
-
     st.markdown(
         """
         <div style="text-align:center; margin-bottom:1.5rem;">
@@ -483,7 +322,9 @@ def render_sidebar() -> None:
     modules_sel, modules_err = modules_from_checks(collect_checks_from_session())
 
     with st.expander("⚙️ 模型配置", expanded=False):
-        _render_llm_config()
+        # analy 单模型化：复用 chat 单模型控件（延迟 import 避循环）。
+        from chat.config import render_llm_config
+        render_llm_config()
 
     tracker = st.session_state.get("tracker")
     is_busy = tracker is not None and tracker.is_running
@@ -495,7 +336,6 @@ def render_sidebar() -> None:
         disabled=is_busy or not ticker or modules_err is not None,
         type="primary",
     ):
-        _save_llm_config()
         model_err = validate_model_selection()
         resolved_code, err = _resolve_user_input(ticker)
         if model_err:
