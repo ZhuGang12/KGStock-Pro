@@ -24,12 +24,13 @@ def _run_key(ticker: str, trade_date: str) -> tuple[str, str]:
 
 
 def _prune_active_runs(now: float) -> None:
-    """Drop finished entries past the re-attach window (process-local state only)."""
+    """Drop finished entries past the re-attach window (completed runs are kept forever)."""
     expired = [
         key
         for key, entry in _ACTIVE_RUNS.items()
         if entry["finished_at"] is not None
         and now - entry["finished_at"] > ORPHAN_REATTACH_WINDOW
+        and not entry["tracker"].is_complete
     ]
     for key in expired:
         _ACTIVE_RUNS.pop(key, None)
@@ -38,8 +39,8 @@ def _prune_active_runs(now: float) -> None:
 def adopt_orphan_run() -> ProgressTracker | None:
     """Re-attach a background run orphaned by a lost browser session.
 
-    运行中的线程优先（任意时刻都能挂上）；已结束的运行只在
-    ORPHAN_REATTACH_WINDOW 内可挂，超时/中止/无果的运行返回 None。
+    运行中的线程优先（任意时刻都能挂上）；已完成的运行**永久**可挂（结束画面不因时间退出），
+    其余已结束的运行只在 ORPHAN_REATTACH_WINDOW 内可挂，超时/中止/无果的运行返回 None。
     """
     now = time.time()
     with _ACTIVE_RUNS_LOCK:
@@ -55,7 +56,9 @@ def adopt_orphan_run() -> ProgressTracker | None:
                 score: tuple[int, float] = (1, now)
             else:
                 finished_at = entry["finished_at"]
-                if finished_at is None or now - finished_at > ORPHAN_REATTACH_WINDOW:
+                if finished_at is None:
+                    continue
+                if not tracker.is_complete and now - finished_at > ORPHAN_REATTACH_WINDOW:
                     continue
                 if not (tracker.is_complete or tracker.error):
                     continue
