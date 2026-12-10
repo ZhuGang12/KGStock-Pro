@@ -148,6 +148,10 @@ KGStock-Pro/
 └── docker-compose.yml
 ```
 
+## Testing
+
+This public edition ships without a test suite. If you add tests, follow the same policy as KGStock / KGCode: **run only the tests clearly relevant to the change** (pytest-testmon recommended, `addopts = --testmon`, which runs only tests affected by the change and instantly skips unrelated ones); **never run the full suite by default** — even a "full regression to confirm the baseline" runs only relevant tests; a full run happens only when explicitly requested (`--no-testmon`).
+
 ## License & attribution
 
 Copyright 2026 Zhu Gang (zhugang12@gmail.com)

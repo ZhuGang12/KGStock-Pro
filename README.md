@@ -148,6 +148,10 @@ KGStock-Pro/
 └── docker-compose.yml
 ```
 
+## 测试
+
+本公众版随附不含测试套件。若自行添加测试，遵循与 KGStock / KGCode 一致的测试政策：**只跑「明确与本次改动相关」的测试**（推荐 pytest-testmon，`addopts = --testmon`，按代码覆盖只跑受影响测试，无关测试瞬间跳过）；**禁止默认全量回归**，「跑全量确认基线」也只跑相关测试；全量仅在明确要求时（`--no-testmon`）。
+
 ## 版权与许可
 
 Copyright 2026 Zhu Gang (zhugang12@gmail.com)
