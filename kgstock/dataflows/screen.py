@@ -153,7 +153,8 @@ def get_sina_daily_closes(code: str, datalen: int = 60, retries: int = 3) -> lis
             data = _json.loads(txt)
             if not isinstance(data, list):
                 return []
-            return [{"date": str(it["day"])[:10].replace("-", ""), "close": float(it["close"])}
+            return [{"date": str(it["day"])[:10].replace("-", ""), "close": float(it["close"]),
+                     "volume": float(it.get("volume") or 0)}
                     for it in data if it.get("day") and it.get("close")]
         except Exception as exc:
             last_exc = exc
@@ -219,10 +220,48 @@ def is_ma_bull(closes: list[dict], windows: tuple[int, ...] = (5, 10, 20)) -> bo
 
 
 
+def board_of(code: str) -> str:
+    c = str(code or "").zfill(6)
+    if c.startswith(("688", "689")):
+        return "科创板"
+    if c.startswith(("300", "301")):
+        return "创业板"
+    if c.startswith(("43", "83", "87", "92")) or a._get_prefix(c) == "bj":
+        return "北交所"
+    if c.startswith(("60", "000", "001", "002", "003")):
+        return "主板"
+    return "其他"
+
+
+def volume_trend(closes: list[dict], window: int = 10, min_growth: float = 1.1) -> dict | None:
+    vals = [float(k.get("volume") or 0) for k in closes[-int(window):]] if window > 0 else []
+    if len(vals) < max(4, int(window)) or any(v <= 0 for v in vals):
+        return None
+    half = len(vals) // 2
+    first = sum(vals[:half]) / half
+    last = sum(vals[half:]) / (len(vals) - half)
+    n = len(vals)
+    mean_x = (n - 1) / 2
+    mean_y = sum(vals) / n
+    denom = sum((i - mean_x) ** 2 for i in range(n))
+    slope = sum((i - mean_x) * (v - mean_y) for i, v in enumerate(vals)) / denom
+    return {"vol_first_avg": first, "vol_last_avg": last,
+            "vol_growth": last / first, "vol_slope": slope,
+            "vol_expanding": bool(slope > 0 and last >= first * float(min_growth))}
+
+
+def is_volume_expanding(closes: list[dict], window: int = 10, min_growth: float = 1.1) -> bool:
+    res = volume_trend(closes, window, min_growth)
+    return bool(res and res["vol_expanding"])
+
+
 def screen_ma_bull_with_limit_up(window: int = 10, end_date: str | date | None = None,
                                  ma_windows: tuple[int, ...] = (5, 10, 20),
                                  max_workers: int = _MAX_WORKERS,
-                                 force_refresh_snapshot: bool = False) -> dict:
+                                 force_refresh_snapshot: bool = False,
+                                  volume_expanding: bool = False,
+                                  vol_window: int = 10,
+                                  vol_min_growth: float = 1.1) -> dict:
     days = recent_trading_days(end_date, window)
     pool = get_limit_up_pool_window(days)
     pool_counts = {ds: int((pool["zt_dates"].str.contains(ds, regex=False)).sum()) for ds in days}
@@ -258,25 +297,37 @@ def screen_ma_bull_with_limit_up(window: int = 10, end_date: str | date | None =
         hits = find_limit_up_days(closes, limit_up_ratio(code, name), window)
         if not hits:
             continue
+        vt = volume_trend(closes, vol_window, vol_min_growth) if volume_expanding else None
+        if volume_expanding and not (vt and vt["vol_expanding"]):
+            continue
         ma = moving_averages(closes, ma_windows)
-        row = {"code": code, "name": name, "close": closes[-1]["close"],
+        row = {"code": code, "name": name, "board": board_of(code), "close": closes[-1]["close"],
                "last_date": closes[-1]["date"],
                "zt_dates": "、".join(h["date"] for h in hits), "zt_times": len(hits),
                "zt_pcts": "、".join(str(h["pct"]) for h in hits)}
         for w, col in zip(ma_windows, ma_cols):
             row[col] = ma[w]
+        if vt:
+            row.update({k: v for k, v in vt.items() if k != "vol_expanding"})
         rows.append(row)
     frame = pd.DataFrame(rows)
     if frame.empty:
-        frame = pd.DataFrame(columns=["code", "name", "close", "last_date", "zt_dates",
-                                      "zt_times", "zt_pcts", *ma_cols, "industry", "price", "pct_chg"])
+        vol_cols = ["vol_first_avg", "vol_last_avg", "vol_growth", "vol_slope"] if volume_expanding else []
+        frame = pd.DataFrame(columns=["code", "name", "board", "close", "last_date", "zt_dates",
+                                      "zt_times", "zt_pcts", *ma_cols, *vol_cols,
+                                      "industry", "price", "pct_chg"])
     else:
         frame = frame.merge(snap[["code", "industry", "price", "pct_chg"]], on="code", how="left")
         frame = frame.sort_values("code").reset_index(drop=True)
     notes = ["涨停＝东财涨停池逐日全量 + 新浪不复权日K收盘价达涨停价交叉判定；"
              "ST 5%/创业板·科创板 20%/北交所 30%/其它 10%",
              f"多头排列＝基准日不复权收盘价 {'>'.join(ma_cols)} 简单移动均线严格递减",
+             "board 由 6 位代码前缀派生（科创板 688/689、创业板 300/301、北交所 43/83/87/92、主板 60/000/001/002/003）",
              "候选只来自涨停池窗口，若东财涨停池当日口径与交易所不符会漏该股，须以 notes 为准"]
+    if volume_expanding:
+        notes.append(f"量能逐步放大＝新浪日K成交量最近 {vol_window} 个交易日线性斜率为正，"
+                     f"且后半段均量 ≥ 前半段均量×{vol_min_growth:g}；"
+                     "vol_first_avg/vol_last_avg 单位为股，vol_slope 为每日平均增量")
     if failed:
         notes.append(f"{failed} 只候选日K取数失败，未参与计算")
     if len(base_dates) > 1:

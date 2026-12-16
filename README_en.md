@@ -21,7 +21,8 @@ A multi-agent AI research project for China A-shares, with two modules and three
 ### chat conversational screening
 
 - **Whole-market first pass + progressive narrowing**: e.g. "find all private enterprises among A-shares" → "keep those with PE under 30 and market cap 10–50 B"; full hits are stored in the session result set, and `refine_current` keeps filtering/sorting them
-- **Whole-market technical screening**: e.g. "find companies with MA5>MA10>MA20 and a limit-up within 10 sessions" → `screen_technical` uses the standard functions in `kgstock/dataflows/screen.py` (trading calendar / Eastmoney limit-up pool / Sina daily K-lines / limit-up price and MA calculations); full hits also enter the session result set
+- **Whole-market technical screening**: e.g. "find companies with MA5>MA10>MA20, a limit-up within 10 sessions, and gradually expanding volume over the last 10 sessions" → `screen_technical` uses the standard functions in `kgstock/dataflows/screen.py` (trading calendar / Eastmoney limit-up pool / Sina daily K-lines / limit-up price, MA and volume-trend calculations); full hits also enter the session result set, with columns such as `vol_growth` and `vol_slope`
+- **Board conditions**: "Beijing Stock Exchange", "STAR Market", "ChiNext" and "Main Board" are available as `board` condition values (derived from code prefixes, an approximate rule), supported by `screen_market` / `refine_current` / `screen_technical` result sets
 - **Per-stock deep detail**: concept blocks, lock-up expiry details, fundamentals, etc. by ticker
 - **`/win` price-band prediction**: a 40-band equal-width probability distribution of the next session's closing price for one A-share (limit-down → limit-up; an approximate statistical model)
 - **`/full` comprehensive evaluation**: run the entire analy pipeline + debate decision from one command (requires confirmation, may take over an hour)
@@ -71,6 +72,8 @@ Copy `.env.example` to `.env` and set the API key of your provider (OpenAI / Ant
 > **New in v1.0.2: Kimi (Moonshot) provider.** Pick "Kimi (Moonshot)" in the Web sidebar / CLI provider list and set `MOONSHOT_API_KEY=sk-xxx` in `.env` (apply at https://platform.moonshot.cn/). Default endpoint `https://api.moonshot.cn/v1`, no Base URL needed; common model IDs: kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3 (the K2 series retires end of Dec 2026).
 >
 > **v1.0.3**: the chat main window and the Feishu monitor now pick models from a per-provider dropdown ("Custom model ID" as the last entry for manual input, matching the analy sidebar); switching the provider in either UI now auto-switches to the new provider's default model, so a stale model name is never sent to the wrong endpoint. The dropdown catalog was also refreshed to the latest Dec-2026 lineups (DeepSeek `deepseek-flash`/`deepseek-v4-pro`, Kimi K3.1, GLM-5.3, Qwen4 Max, MiniMax M3, Claude Opus 5.5, Grok 4.5, GPT-6 Astra, Gemini 4, etc.; anything uncertain can still be typed via Custom).
+>
+> **v1.0.5**: `kgstockpro-chat` whole-market technical screening now supports "gradually expanding volume over the last N sessions" (positive linear slope of volume + latter-half average ≥ former-half average × configurable threshold), with volume columns in the result frame; a new `board` condition field (Main Board / ChiNext / STAR Market / Beijing Stock Exchange) works across both screening paths and progressive narrowing. Board labels are derived from 6-digit code prefixes and are approximate.
 
 ```bash
 cp .env.example .env

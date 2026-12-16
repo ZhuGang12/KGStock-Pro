@@ -21,7 +21,8 @@
 ### chat 对话式选股
 
 - **全市场初筛 + 追问式收窄**：如「在所有 A 股中找出民营企业」→「再筛出市盈率低于 30、总市值 100~500 亿的」；全量命中存会话结果集，`refine_current` 继续筛选/排序
-- **全市场技术面筛选**：如「找出 5日线>10日线>20日线 且 10日内有过涨停的公司」→ `screen_technical` 走 `kgstock/dataflows/screen.py` 标准函数（交易日历 / 东财涨停池 / 新浪日K / 涨停价与均线计算），全量命中同样入会话结果集
+- **全市场技术面筛选**：如「找出 5日线>10日线>20日线，10日内有过涨停，并且近十日量能逐步放大的公司」→ `screen_technical` 走 `kgstock/dataflows/screen.py` 标准函数（交易日历 / 东财涨停池 / 新浪日K / 涨停价与均线 / 量能趋势计算），全量命中同样入会话结果集；结果带 `vol_growth`、`vol_slope` 等量能列
+- **板块条件**：「北交所」「科创板」「创业板」「主板」可作 `board` 条件字段（由代码前缀派生，近似口径），`screen_market` / `refine_current` / `screen_technical` 结果集均支持
 - **单票深度明细**：概念板块 / 解禁明细 / 基本面等按代码追问
 - **`/win` 价格档预测**：对单只 A 股「今日剩余/下一交易日」期末价做 40 档等宽概率分布（跌停→涨停，统计近似模型）
 - **`/full` 全面评估**：一条命令跑完整 analy 管线 + 辩论决策（需回复确认，可能超 1 小时）
@@ -71,6 +72,8 @@ pip install -e ".[feishu-voice]"  # 飞书语音输入
 > **v1.0.2 新增 Kimi（Moonshot，月之暗面）供应商**：Web 侧栏 / CLI 的模型供应商直接选「Kimi（月之暗面 Moonshot）」，`.env` 填 `MOONSHOT_API_KEY=sk-xxx`（申请地址 https://platform.moonshot.cn/ ）。默认端点 `https://api.moonshot.cn/v1`，无需填 Base URL；常用模型 ID：kimi-k3.1-pro、kimi-k3.1-pro-highspeed、kimi-k3（K2 系列 2026-12 底下线）。
 >
 > **v1.0.3**：chat 主窗口与飞书监控台的模型选择改为按供应商下拉候选（末项「Custom model ID」手动输入，与 analy 侧栏一致）；且两边切换供应商时都会自动切到新供应商的默认型号，不会再拿上一家的型号去请求新端点。同时把下拉目录刷新为各厂商 2026-12 最新型号（DeepSeek `deepseek-flash`/`deepseek-v4-pro`、Kimi K3.1、GLM-5.3、Qwen4 Max、MiniMax M3、Claude Opus 5.5、Grok 4.5、GPT-6 Astra、Gemini 4 等；拿不准的仍可手填 Custom）。
+>
+> **v1.0.5**：`kgstockpro-chat` 全市场技术面筛选新增「近 N 日量能逐步放大」判定（成交量线性斜率为正 + 后段均量 ≥ 前段均量×倍数下限，可调）与量能列；新增 `board` 板块条件字段（主板/创业板/科创板/北交所），两条筛选链路与追问式收窄均可用。板块由 6 位代码前缀派生，属近似口径。
 
 ```bash
 cp .env.example .env

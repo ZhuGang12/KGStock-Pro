@@ -19,11 +19,14 @@ from kgstock.dataflows import screen as _screen
 _BASE_FRAME_CACHE: dict = {}
 
 COLUMN_HELP = (
-    "可用字段: code,name,price,pct_chg,pe_ttm,pb,mcap_yi(总市值亿),float_mcap_yi,"
+    "可用字段: code,name,board(板块:主板/创业板/科创板/北交所,代码前缀派生),"
+    "price,pct_chg,pe_ttm,pb,mcap_yi(总市值亿),float_mcap_yi,"
     "industry,nature(企业性质·近似口径),"
     "lockup_date(下次解禁日),lift_cap_yi(解禁市值亿),lockup_type,"
     "close(基准日收盘),ma5,ma10,ma20,zt_dates(10日内涨停日),zt_times(涨停次数),"
-    "zt_pcts,last_date(基准日)"
+    "zt_pcts,last_date(基准日),"
+    "vol_first_avg(量能前半段均量/股),vol_last_avg(量能后半段均量/股),"
+    "vol_growth(后段/前段倍数),vol_slope(量能线性斜率)"
 )
 
 _FIELD_ALIASES = {
@@ -33,16 +36,19 @@ _FIELD_ALIASES = {
     "市盈率": "pe_ttm", "市净率": "pb", "行业": "industry",
     "性质": "nature", "企业性质": "nature",
     "解禁日期": "lockup_date", "下次解禁日": "lockup_date", "解禁市值": "lift_cap_yi",
-    "代码": "code", "名称": "name",
+    "代码": "code", "名称": "name", "板块": "board", "上市板": "board", "市场板块": "board",
     "5日线": "ma5", "5日均线": "ma5", "10日线": "ma10", "10日均线": "ma10",
     "20日线": "ma20", "20日均线": "ma20", "均线": "ma5",
     "涨停日": "zt_dates", "涨停日期": "zt_dates", "涨停次数": "zt_times",
     "收盘": "close", "收盘价": "close",
+    "量能": "vol_growth", "量能倍数": "vol_growth",
+    "量能斜率": "vol_slope", "前段均量": "vol_first_avg", "后段均量": "vol_last_avg",
 }
 
 _NUMERIC_FIELDS = {
     "price", "pct_chg", "pe_ttm", "pb", "mcap_yi", "float_mcap_yi",
     "lift_cap_yi", "close", "ma5", "ma10", "ma20", "zt_times",
+    "vol_first_avg", "vol_last_avg", "vol_growth", "vol_slope",
 }
 _DATE_FIELDS = {"lockup_date"}
 _BOOL_FIELDS: set[str] = set()
@@ -67,6 +73,8 @@ def _load_market_frame() -> pd.DataFrame:
 
     notices: list[str] = []
     frame = a_stock.get_market_snapshot().copy()
+    frame["code"] = frame["code"].astype(str)
+    frame["board"] = frame["code"].map(_screen.board_of)
     try:
         nature_map = a_stock.get_enterprise_nature_map()
     except Exception as exc:
@@ -299,8 +307,11 @@ def screen_technical(
     window: Annotated[int, "回溯窗口＝最近 N 个交易日（含基准日），多头排列与涨停都按此窗口；缺省 10"] = 10,
     ma_windows: Annotated[str, "多头排列均线窗口，逗号分隔，如 '5,10,20'（短→长严格递减）；缺省 5,10,20"] = "5,10,20",
     end_date: Annotated[str, "基准日 YYYY-MM-DD，空=今天"] = "",
+    volume_expanding: Annotated[bool, "是否要求近 vol_window 日量能逐步放大（斜率为正+后段均量≥前段均量×vol_min_growth）；缺省 False"] = False,
+    vol_window: Annotated[int, "量能判定窗口＝最近 N 个交易日；缺省 10"] = 10,
+    vol_min_growth: Annotated[float, "量能放大倍数下限（后段均量/前段均量）；缺省 1.1"] = 1.1,
 ) -> str:
-    """全市场技术面筛选：均线多头排列且最近 window 个交易日内有过涨停的全部 A 股；全量命中存会话结果集。"""
+    """全市场技术面筛选：均线多头排列且最近 window 个交易日内有过涨停的全部 A 股；可叠加量能逐步放大；全量命中存会话结果集。"""
     try:
         wins = tuple(int(x.strip()) for x in str(ma_windows or "5,10,20").split(",") if x.strip())
         if len(wins) < 2 or any(w <= 0 for w in wins):
@@ -308,8 +319,16 @@ def screen_technical(
         n = int(window)
         if n <= 0:
             return "window 必须为正整数。"
+        vw = int(vol_window)
+        vg = float(vol_min_growth)
+        if vw <= 0:
+            return "vol_window 必须为正整数。"
+        if vg <= 0:
+            return "vol_min_growth 必须为正数。"
         res = _screen.screen_ma_bull_with_limit_up(
-            window=n, end_date=str(end_date or "")[:10] or None, ma_windows=wins
+            window=n, end_date=str(end_date or "")[:10] or None, ma_windows=wins,
+            volume_expanding=bool(volume_expanding), vol_window=vw,
+            vol_min_growth=vg
         )
     except Exception as exc:
         return f"[数据源提示] 全市场技术面筛选失败: {exc}。东财/新浪数据源可能临时不可用，请稍后重试。"
@@ -317,11 +336,13 @@ def screen_technical(
     frame = res["frame"]
     session = get_current_session()
     if session is not None:
-        session.set_result(frame, f"screen_technical window={n} ma={wins} end={end_date}")
+        session.set_result(frame, f"screen_technical window={n} ma={wins} end={end_date} vol={volume_expanding}/{vw}/{vg}")
     ma_cols = ">".join(f"ma{w}" for w in wins)
     pool_line = "、".join(f"{d[4:6]}/{d[6:]}={c}" for d, c in res["pool_counts"].items())
+    vol_desc = (f"，近 {vw} 日量能逐步放大（倍数≥{vg:g}）"
+                if volume_expanding else "")
     head = (
-        f"全市场技术面筛选：共 {len(frame)} 家命中（MA {ma_cols}，最近 {n} 个交易日内有涨停）。\n"
+        f"全市场技术面筛选：共 {len(frame)} 家命中（MA {ma_cols}，最近 {n} 个交易日内有涨停{vol_desc}）。\n"
         f"基准日 {res['base_date']}；全市场快照 {res['snapshot_rows']} 只；"
         f"涨停池各日 {pool_line}；候选 {res['candidates']} 只，日K成功 {res['analyzed']} 只，失败 {res['failed']} 只。\n"
         + "".join(f"- {note}\n" for note in res["notes"])
