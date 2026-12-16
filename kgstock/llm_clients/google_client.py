@@ -2,7 +2,7 @@ from typing import Any, Optional
 
 try:
     from langchain_google_genai import ChatGoogleGenerativeAI
-except ImportError as exc:  # pragma: no cover - depends on optional install
+except ImportError as exc:
     raise ImportError(
         "Gemini support requires langchain-google-genai, which conflicts with "
         "mootdx's httpx pin and therefore is not installed by default .\n"
@@ -20,11 +20,6 @@ from .validators import validate_model
 
 
 class NormalizedChatGoogleGenerativeAI(ChatGoogleGenerativeAI):
-    """ChatGoogleGenerativeAI with normalized content output.
-
-    Gemini 3 models return content as list of typed blocks.
-    This normalizes to string for consistent downstream handling.
-    """
 
     def invoke(self, input, config=None, **kwargs):
         response = super().invoke(input, config, **kwargs)
@@ -33,13 +28,11 @@ class NormalizedChatGoogleGenerativeAI(ChatGoogleGenerativeAI):
 
 
 class GoogleClient(BaseLLMClient):
-    """Client for Google Gemini models."""
 
     def __init__(self, model: str, base_url: Optional[str] = None, **kwargs):
         super().__init__(model, base_url, **kwargs)
 
     def get_llm(self) -> Any:
-        """Return configured ChatGoogleGenerativeAI instance."""
         self.warn_if_unknown_model()
         llm_kwargs = {"model": self.model}
 
@@ -67,5 +60,4 @@ class GoogleClient(BaseLLMClient):
         return NormalizedChatGoogleGenerativeAI(**llm_kwargs)
 
     def validate_model(self) -> bool:
-        """Validate model for Google."""
         return validate_model("google", self.model)

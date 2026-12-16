@@ -1,4 +1,3 @@
-"""KGStock-Pro A股分析 — Streamlit Web UI."""
 
 from __future__ import annotations
 
@@ -16,14 +15,14 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 load_dotenv(_PROJECT_ROOT / ".env", override=True)
 
-from kgstock.default_config import DEFAULT_CONFIG  # noqa: E402
+from kgstock.default_config import DEFAULT_CONFIG
 
-from web.components.progress_panel import render_progress  # noqa: E402
-from web.components.report_viewer import render_report  # noqa: E402
-from web.components.sidebar import render_sidebar, validate_model_selection  # noqa: E402
-from web.history import clear_incomplete_task, extract_signal, load_analysis  # noqa: E402
-from web.progress import ProgressTracker  # noqa: E402
-from web.runner import adopt_orphan_run, run_analysis_in_thread  # noqa: E402
+from web.components.progress_panel import render_progress
+from web.components.report_viewer import render_report
+from web.components.sidebar import render_sidebar, validate_model_selection
+from web.history import clear_incomplete_task, extract_signal, load_analysis
+from web.progress import ProgressTracker
+from web.runner import adopt_orphan_run, run_analysis_in_thread
 
 
 st.set_page_config(
@@ -156,7 +155,6 @@ def _build_config() -> dict:
     from web.components.sidebar import build_analy_model_config
 
     config = DEFAULT_CONFIG.copy()
-    # analy 单模型化：读 chat llm_config.json 顶层，单模型同喂 quick/deep；订阅覆盖已删。
     config.update(build_analy_model_config(load_saved_config()))
     config["data_vendors"] = {
         "core_stock_apis": "a_stock",
@@ -263,7 +261,6 @@ if "tracker" not in st.session_state and not st.session_state.get("viewing_histo
 
 
 def _render_welcome() -> None:
-    """最初显示界面（State 0）：点「开始分析」后先重置到这里，再进入执行视图。"""
     st.markdown(
         """
         <div style="

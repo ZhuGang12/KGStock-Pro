@@ -19,7 +19,6 @@ ROLE_KEYS = (
 
 
 class GraphSetup:
-    """Handles the setup and configuration of the agent graph."""
 
     def __init__(
         self,
@@ -29,11 +28,6 @@ class GraphSetup:
         conditional_logic: ConditionalLogic,
         resolve_llm=None,
     ):
-        """Initialize with required components.
-
-        resolve_llm: 可选，`role -> llm | None` 的查表函数。返回 None 表示该角色
-        没有单独配置，回落到 quick/deep 两档——不传就是完全的原行为。
-        """
         self.quick_thinking_llm = quick_thinking_llm
         self.deep_thinking_llm = deep_thinking_llm
         self.tool_nodes = tool_nodes
@@ -41,7 +35,6 @@ class GraphSetup:
         self._resolve_llm = resolve_llm
 
     def llm_for(self, role: str) -> Any:
-        """取某个角色该用的 LLM。没单独配就回落到 quick/deep 两档。"""
         if self._resolve_llm is not None:
             llm = self._resolve_llm(role)
             if llm is not None:
@@ -54,23 +47,6 @@ class GraphSetup:
         debate_enabled: bool = True,
         risk_management_enabled: bool = True,
     ):
-        """Set up and compile the agent workflow graph.
-
-        Args:
-            selected_analysts (list): List of analyst types to include. Options are:
-                - "market": Market analyst (technical analysis)
-                - "social": Social media / sentiment analyst
-                - "news": News analyst
-                - "fundamentals": Fundamentals analyst
-                - "policy": Policy analyst (A-stock specific)
-                - "institutional": National team / institutional capital analyst (A-stock specific)
-                - "lockup": Lockup expiry / reduction watcher (A-stock specific)
-            debate_enabled: 辩论决策组「多空辩论」（Bull/Bear/Research Manager/Trader）。
-                False 时质量门控直接收尾（END），后半段节点成为不可达的孤立节点、
-                零 LLM 调用。默认 True 与未引入模块选择前的行为一致。
-            risk_management_enabled: 「风控评估」（三方辩手 + Portfolio Manager）。
-                依赖 debate_enabled——风控辩手辩论的是交易员计划。
-        """
         if len(selected_analysts) == 0:
             raise ValueError("Trading Agents Graph Setup Error: no analysts selected!")
 

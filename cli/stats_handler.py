@@ -7,7 +7,6 @@ from langchain_core.messages import AIMessage
 
 
 class StatsCallbackHandler(BaseCallbackHandler):
-    """Callback handler that tracks LLM calls, tool calls, and token usage."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -23,7 +22,6 @@ class StatsCallbackHandler(BaseCallbackHandler):
         prompts: List[str],
         **kwargs: Any,
     ) -> None:
-        """Increment LLM call counter when an LLM starts."""
         with self._lock:
             self.llm_calls += 1
 
@@ -33,12 +31,10 @@ class StatsCallbackHandler(BaseCallbackHandler):
         messages: List[List[Any]],
         **kwargs: Any,
     ) -> None:
-        """Increment LLM call counter when a chat model starts."""
         with self._lock:
             self.llm_calls += 1
 
     def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
-        """Extract token usage from LLM response."""
         try:
             generation = response.generations[0][0]
         except (IndexError, TypeError):
@@ -61,12 +57,10 @@ class StatsCallbackHandler(BaseCallbackHandler):
         input_str: str,
         **kwargs: Any,
     ) -> None:
-        """Increment tool call counter when a tool starts."""
         with self._lock:
             self.tool_calls += 1
 
     def get_stats(self) -> Dict[str, Any]:
-        """Return current statistics."""
         with self._lock:
             return {
                 "llm_calls": self.llm_calls,

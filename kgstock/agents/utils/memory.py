@@ -1,4 +1,3 @@
-"""Append-only markdown decision log for KGStock-Pro."""
 
 from typing import List, Optional
 from pathlib import Path
@@ -8,7 +7,6 @@ from kgstock.agents.utils.rating import parse_rating
 
 
 class TradingMemoryLog:
-    """Append-only markdown log of trading decisions and reflections."""
 
     _SEPARATOR = "\n\n<!-- ENTRY_END -->\n\n"
     _DECISION_RE = re.compile(r"DECISION:\n(.*?)(?=\nREFLECTION:|\Z)", re.DOTALL)
@@ -30,7 +28,6 @@ class TradingMemoryLog:
         trade_date: str,
         final_trade_decision: str,
     ) -> None:
-        """Append pending entry at end of propagate(). No LLM call."""
         if not self._log_path:
             return
         if self._log_path.exists():
@@ -46,7 +43,6 @@ class TradingMemoryLog:
 
 
     def load_entries(self) -> List[dict]:
-        """Parse all entries from log. Returns list of dicts."""
         if not self._log_path or not self._log_path.exists():
             return []
         text = self._log_path.read_text(encoding="utf-8")
@@ -59,11 +55,9 @@ class TradingMemoryLog:
         return entries
 
     def get_pending_entries(self) -> List[dict]:
-        """Return entries with outcome:pending (for Phase B)."""
         return [e for e in self.load_entries() if e.get("pending")]
 
     def get_past_context(self, ticker: str, n_same: int = 5, n_cross: int = 3) -> str:
-        """Return formatted past context string for agent prompt injection."""
         entries = [e for e in self.load_entries() if not e.get("pending")]
         if not entries:
             return ""
@@ -99,12 +93,6 @@ class TradingMemoryLog:
         holding_days: int,
         reflection: str,
     ) -> None:
-        """Replace pending tag and append REFLECTION section using atomic write.
-
-        Finds the first pending entry matching (trade_date, ticker), updates
-        its tag with return figures, and appends a REFLECTION section.  Uses
-        a temp-file + os.replace() so a crash mid-write never corrupts the log.
-        """
         if not self._log_path or not self._log_path.exists():
             return
 
@@ -155,11 +143,6 @@ class TradingMemoryLog:
         tmp_path.replace(self._log_path)
 
     def batch_update_with_outcomes(self, updates: List[dict]) -> None:
-        """Apply multiple outcome updates in a single read + atomic write.
-
-        Each element of updates must have keys: ticker, trade_date,
-        raw_return, alpha_return, holding_days, reflection.
-        """
         if not self._log_path or not self._log_path.exists() or not updates:
             return
 
@@ -209,11 +192,6 @@ class TradingMemoryLog:
 
 
     def _apply_rotation(self, blocks: List[str]) -> List[str]:
-        """Drop oldest resolved blocks when their count exceeds max_entries.
-
-        Pending blocks are always kept (they represent unprocessed work).
-        Returns ``blocks`` unchanged when rotation is disabled or under cap.
-        """
         if not self._max_entries or self._max_entries <= 0:
             return blocks
 

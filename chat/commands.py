@@ -1,9 +1,4 @@
 # -*- coding: utf-8 -*-
-"""斜杠命令解析：纯函数、零 LLM 调用。
-
-parse 返回 None = 普通消息照常进模型；Command(name="", arg=原文) = 未知斜杠命令，
-UI 侧回错误提示、不得进模型（用户打错的 /sesion 不该变成一次筛选指令）。
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass

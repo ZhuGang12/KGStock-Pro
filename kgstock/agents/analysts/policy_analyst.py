@@ -9,7 +9,6 @@ from kgstock.dataflows.config import get_config
 
 
 def create_policy_analyst(llm):
-    """A-stock policy analyst: tracks regulatory and industrial policy signals."""
 
     def policy_analyst_node(state):
         current_date = state["trade_date"]

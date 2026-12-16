@@ -1,12 +1,4 @@
 # -*- coding: utf-8 -*-
-"""飞书桥事件日志：桥子进程 → 图形监控界面的单向 JSONL 管道。
-
-设计口径：
-- 桥进程只管追加写（线程安全、永不抛），GUI 进程增量 tail 读——两进程零耦合，
-  不破「回合只在 worker 线程池跑、lark 回调毫秒级返回」的线程铁律；
-- path=None → no-op journal（未配 KGSTOCK_FS_JOURNAL 时零成本，行为与旧版一致）；
-- 长文本统一截断（tool_result 等口径同 turns.py：事件本身即前 2000 字）。
-"""
 from __future__ import annotations
 
 import json
@@ -23,7 +15,6 @@ def _clip(text) -> str:
 
 
 class EventJournal:
-    """线程安全 JSONL 追加写；任何 IO 失败只吞不抛（日志坏了不能拖垮桥）。"""
 
     def __init__(self, path=None) -> None:
         self.path = Path(path) if path else None
@@ -54,7 +45,6 @@ class EventJournal:
 
 
 def format_agent_event(ev: dict) -> tuple[str, str, str]:
-    """agent 原始事件 → (kind, name, text)，形状对齐 turns.consume_events 认的全部类型。"""
     etype = str(ev.get("type") or "")
     if etype == "tool_call":
         return "tool_call", str(ev.get("name") or ""), json.dumps(
@@ -81,9 +71,6 @@ def format_agent_event(ev: dict) -> tuple[str, str, str]:
 
 
 def tail_events(path, offset: int = 0) -> tuple[list[dict], int]:
-    """GUI 侧增量读取：只消费完整行（半行留待下轮），返回 (事件, 新偏移)。
-
-    文件被清空/轮转（size < offset）自动从头再来；坏行静默跳过。"""
     p = Path(path)
     try:
         size = p.stat().st_size

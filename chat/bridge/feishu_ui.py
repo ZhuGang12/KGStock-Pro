@@ -1,6 +1,4 @@
 # -*- coding: utf-8 -*-
-"""kgstockpro-feishu 图形监控界面（Streamlit，界面参照 chat/ui.py）。
-"""
 from __future__ import annotations
 
 import html
@@ -17,11 +15,11 @@ from dotenv import load_dotenv
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 load_dotenv(_REPO_ROOT / ".env", override=True)
 
-import streamlit as st  # noqa: E402
+import streamlit as st
 
-from chat.bridge.feishu_main import load_bridge_config  # noqa: E402
-from chat.bridge.journal import tail_events  # noqa: E402
-from chat.config import app_brand, render_llm_config, validate_chat_model  # noqa: E402
+from chat.bridge.feishu_main import load_bridge_config
+from chat.bridge.journal import tail_events
+from chat.config import app_brand, render_llm_config, validate_chat_model
 
 _JOURNAL_PATH = Path(os.environ.get("KGSTOCK_FS_JOURNAL") or (_REPO_ROOT / "data" / "feishu_journal.jsonl"))
 _PID_FILE = _REPO_ROOT / "data" / "feishu_bridge.pid"
@@ -35,12 +33,12 @@ def _pump_output(proc, console: deque, box: dict) -> None:
     try:
         for line in proc.stdout:
             console.append(str(line).rstrip("\n"))
-    except Exception:  # noqa: BLE001 管道断了只管收尾
+    except Exception:
         pass
     finally:
         try:
             box["exit"] = proc.wait()
-        except Exception:  # noqa: BLE001
+        except Exception:
             box["exit"] = -1
 
 
@@ -54,7 +52,7 @@ def _start_bridge() -> None:
         pass
     env = dict(os.environ)
     env["KGSTOCK_FS_JOURNAL"] = str(_JOURNAL_PATH)
-    proc = subprocess.Popen(  # noqa: S603 固定命令，非用户输入
+    proc = subprocess.Popen(
         [sys.executable, "-m", "chat.bridge.feishu_main"],
         cwd=str(_REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", env=env,
@@ -90,7 +88,6 @@ def _stop_bridge() -> None:
 
 
 def _pid_alive(pid: int) -> bool:
-    """Windows 存活探测：只查询不碰进程——绝不能用 os.kill(pid, 0)（那会杀掉目标）。"""
     if pid <= 0:
         return False
     try:
@@ -101,7 +98,7 @@ def _pid_alive(pid: int) -> bool:
             return False
         ctypes.windll.kernel32.CloseHandle(handle)
         return True
-    except Exception:  # noqa: BLE001 探测失败当「不在」，别拦用户
+    except Exception:
         return False
 
 
@@ -111,7 +108,6 @@ def _running() -> bool:
 
 
 def _external_pid() -> int:
-    """非本页启动却仍在跑的桥（上次关页遗留）：pid 文件存活即视为接管对象。"""
     if _running():
         return 0
     try:
@@ -203,7 +199,6 @@ def _render_event(ev: dict, key: str) -> None:
 
 
 def _is_busy(events: list[dict]) -> bool:
-    """最近一次里程碑是 turn_start（还没等到 reply）＝ 该用户回合执行中。"""
     for ev in reversed(events):
         if str(ev.get("kind") or "") in ("turn_start", "reply"):
             return str(ev.get("kind")) == "turn_start"
@@ -227,7 +222,6 @@ def _render_panel(sender: str, events: list[dict], who: tuple[str, str] = ("", "
 
 @st.fragment(run_every=0.5)
 def _render_monitor() -> None:
-    """tail 事件日志 → 按 open_id 分组 → 最近活跃的前 4 个各开一个子窗口面板。"""
     ss = st.session_state
     prev_offset = int(ss.get("fs_offset") or 0)
     events, offset = tail_events(_JOURNAL_PATH, prev_offset)
@@ -275,7 +269,6 @@ def _render_console() -> None:
 
 
 def _render_sidebar(bcfg: dict | None) -> str | None:
-    """渲染整个侧栏（LLM 控件只在这里画一次），返回 LLM 校验错误（None=就绪）。"""
     running = _running()
     with st.sidebar:
         st.markdown(f"### 🛰️ {app_brand()} 飞书遥控桥")
@@ -321,7 +314,6 @@ def _render_sidebar(bcfg: dict | None) -> str | None:
 
 @st.fragment(run_every=1.0)
 def _render_bridge_status() -> None:
-    """侧栏桥状态行：fragment 每秒重画，计时器活走。"""
     ss = st.session_state
     proc = ss.get("fs_proc")
     if _running() and proc is not None:

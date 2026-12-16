@@ -1,14 +1,4 @@
 # -*- coding: utf-8 -*-
-"""KGStock-Pro 对话模块本地文件工具集（LangChain @tool）：列目录/全文检索/读取/写入/精确编辑。
-
-设计约束：
-- 写入/编辑仅限项目根内；读取/检索允许任意路径（用户确认口径，不得互换）；
-- 项目根锚点与 chat/export.py::_report_dir 同法，KGSTOCK_CHAT_ROOT 环境变量覆盖；
-- 工具异常一律 catch 成 `[工具错误] ...` / 告警字符串返回，不抛栈（沿用 tools.py 惯例）；
-- 截断类告警行首 `[提示] ...`，让模型知道还能翻页或收窄；
-- 已知接受限制：resolve() 不拍平硬链接——指向根外文件的既有硬链接可把覆写引到根外
-  。
-"""
 from __future__ import annotations
 
 import fnmatch
@@ -39,7 +29,6 @@ _UTF8_BOM = b"\xef\xbb\xbf"
 
 
 def _project_root() -> Path:
-    """项目根锚点：KGSTOCK_CHAT_ROOT 覆盖（测试据此注入 tmp_path），否则 chat/ 的上一级。"""
     override = os.environ.get("KGSTOCK_CHAT_ROOT")
     if override:
         return Path(override).expanduser().resolve()
@@ -47,11 +36,6 @@ def _project_root() -> Path:
 
 
 def _resolve_in_project(path: str) -> Path | str:
-    """写边界：相对路径按项目根展开，resolve 后仍在根下才放行；越界返回错误字符串。
-
-    成功返回 resolve 后的 Path；`..`/绝对路径逃逸出根时返回 `[工具错误]` 开头字符串
-    （调用方直接把返回值当结果回给用户，不抛栈）。
-    """
     root = _project_root()
     p = Path(str(path or "").strip()).expanduser()
     if not p.is_absolute():
@@ -63,7 +47,6 @@ def _resolve_in_project(path: str) -> Path | str:
 
 
 def _resolve_dir(path: str) -> Path:
-    """路径锚定（list/read/search 共用，目录或文件皆可）：空→项目根；expanduser → 非绝对则锚项目根 → resolve。"""
     raw = str(path or "").strip()
     base = Path(raw).expanduser() if raw else _project_root()
     if not base.is_absolute():
@@ -72,12 +55,6 @@ def _resolve_dir(path: str) -> Path:
 
 
 def _decode_bytes(data: bytes) -> tuple[str, str]:
-    """按 utf-8-sig → utf-8 → gbk → latin-1 依次尝试，返回 (解码文本, 所用编码名)。
-
-    编码名供 write_file/edit_file 保真写回（含 utf-8-sig 的 BOM）。注意 utf-8-sig
-    codec 对无 BOM 的 UTF-8 也能解成功，故仅当字节流真的以 BOM 开头才用该名字——
-    否则普通 UTF-8 文件会被判成 "utf-8-sig"、写回时无中生有加上 BOM，违背编码保真。
-    """
     for enc in _DECODE_ENCODINGS:
         if enc == "utf-8-sig" and not data.startswith(_UTF8_BOM):
             continue
@@ -89,12 +66,10 @@ def _decode_bytes(data: bytes) -> tuple[str, str]:
 
 
 def _is_binary(text: str) -> bool:
-    """含 \\x00 即判二进制（调用方回「[工具错误] 疑似二进制文件」）。"""
     return "\x00" in text
 
 
 def _pruned(name: str) -> bool:
-    """目录名是否剪枝：精确名单 + 任意 *.egg-info 后缀。"""
     return name in _PRUNE_DIR_NAMES or name.endswith(".egg-info")
 
 
@@ -106,7 +81,7 @@ def list_files(
     """递归列出目录与文件（目录在前），跳过 .git/__pycache__ 等噪音目录。
 
     每行 `[D] 相对路径/` 或 `[F] 相对路径 (大小, 修改日期)`。用户提到某个目录、
-    或要找某类本地文件（report\\ 下的报告等）时先用它定位，再用 read_file 读取。
+    或要找某类本地文件（report\ 下的报告等）时先用它定位，再用 read_file 读取。
     """
     base = _resolve_dir(dir_path)
     if not base.exists():
@@ -164,12 +139,11 @@ def list_files(
         if stop or len(lines) > LIST_MAX_ENTRIES:
             out += f"\n[提示] 仅显示前 {LIST_MAX_ENTRIES} 项，请加 pattern 收窄。"
         return out
-    except Exception as exc:  # noqa: BLE001 工具异常一律回 [工具错误] 字符串，让模型能向用户解释
+    except Exception as exc:
         return f"[工具错误] 列出目录失败: {exc}"
 
 
 def _format_lines(lines: list[str], start_no: int) -> str:
-    """行号渲染统一入口：每行 `行号: 内容`，行号自 start_no 起递增，行间以 \\n 相连。"""
     return "\n".join(f"{start_no + i}: {line}" for i, line in enumerate(lines))
 
 
@@ -225,15 +199,11 @@ def read_file(
         if truncated:
             out += f"\n[提示] 已截断，续读传 start_line={next_line}。"
         return out
-    except Exception as exc:  # noqa: BLE001 同 list_files：不抛栈，让模型能向用户解释
+    except Exception as exc:
         return f"[工具错误] 读取失败: {exc}"
 
 
 def _walk_files(base: Path, glob_pat: str) -> Iterator[Path]:
-    """递归遍历：剪枝噪音目录/符号链接，按文件名 fnmatch(glob_pat)，跳过超大文件。
-
-    顺序为逐层按名字小写升序的深度优先；单层无权限（OSError）跳过该层不拖垮整次检索。
-    """
     try:
         entries = sorted(base.iterdir(), key=lambda p: p.name.lower())
     except OSError:
@@ -326,15 +296,11 @@ def search_files(
         if truncated:
             out += f"\n[提示] 结果已截断（命中数达上限 {SEARCH_MAX_MATCHES}），请收窄 pattern/glob 或指定 dir_path。"
         return out + scan_note
-    except Exception as exc:  # noqa: BLE001 同 list_files：不抛栈，让模型能向用户解释
+    except Exception as exc:
         return f"[工具错误] 检索失败: {exc}"
 
 
 def _read_raw(p: Path) -> tuple[str, str, bool]:
-    """write_file/edit_file 共用：读字节 → _decode_bytes 探测 → (text, enc, crlf)。
-
-    crlf=主体行尾是否为 \\r\\n（CRLF 行数过半即算），供写回时还原行尾；不进公共接口面。
-    """
     text, enc = _decode_bytes(p.read_bytes())
     crlf = text.count("\r\n") > text.count("\n") // 2
     return text, enc, crlf
@@ -374,7 +340,7 @@ def write_file(
             note = ""
         p.write_bytes(data)
         return f"已写入 {p}（{len(data)} 字节）{note}"
-    except Exception as exc:  # noqa: BLE001 同 list_files：不抛栈，让模型能向用户解释
+    except Exception as exc:
         return f"[工具错误] 写入失败: {exc}"
 
 
@@ -417,5 +383,5 @@ def edit_file(
         data = result.encode(enc)
         p.write_bytes(data)
         return f"已替换 1 处: {p}（{len(data)} 字节，编码 {enc}）"
-    except Exception as exc:  # noqa: BLE001 同 list_files：不抛栈，让模型能向用户解释
+    except Exception as exc:
         return f"[工具错误] 编辑失败: {exc}"

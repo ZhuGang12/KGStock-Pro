@@ -1,9 +1,3 @@
-"""Track data tool calls that returned missing or failed data.
-
-The analysis graph can continue even when a vendor endpoint returns an error or
-partial result.  This module keeps those gaps visible after the LLM report is
-finished, and lets the Web UI retry the exact tool calls later.
-"""
 
 from __future__ import annotations
 
@@ -88,7 +82,6 @@ _FAILURE_PATTERNS = [
 
 
 def _index_transaction(func):
-    """Serialize read-modify-write operations from parallel graph nodes."""
 
     @wraps(func)
     def _locked(*args, **kwargs):
@@ -246,11 +239,6 @@ def _same_run(entry: dict[str, Any], ticker: str, trade_date: str) -> bool:
 
 @_index_transaction
 def reset_missing_tasks_for_run(ticker: str, trade_date: str) -> None:
-    """Clear prior active tasks when a fresh full analysis starts.
-
-    Resolved retry outputs are preserved so the next full reanalysis can reuse
-    the data that was just recovered from flaky endpoints.
-    """
     ticker = ticker.strip().upper()
     trade_date = trade_date.strip()
     entries = [
@@ -273,7 +261,6 @@ def record_tool_result(
     status: str = "success",
     retry_attempt: bool = False,
 ) -> dict[str, Any] | None:
-    """Record or resolve a missing-data task based on one tool result."""
     ticker = (ticker or "").strip().upper()
     trade_date = (trade_date or "").strip()
     if not ticker or not trade_date or not tool_name:
@@ -354,7 +341,6 @@ def cached_retry_output(
     tool_name: str,
     args: Any,
 ) -> str | None:
-    """Return a successful retry output for the exact tool call, if any."""
     ticker = (ticker or "").strip().upper()
     trade_date = (trade_date or "").strip()
     if not ticker or not trade_date or not tool_name:
@@ -386,7 +372,6 @@ def _request_context(stage: str, request: Any) -> tuple[str, str, str, dict[str,
 
 
 def make_tool_call_recorder(stage: str):
-    """Create a ToolNode wrapper that records missing data after execution."""
 
     def _wrapper(request: Any, execute: Any) -> Any:
         ticker, trade_date, tool_name, args, tool_call_id = _request_context(stage, request)
@@ -435,7 +420,6 @@ def get_missing_tasks(
     *,
     active_only: bool = True,
 ) -> list[dict[str, Any]]:
-    """Return missing-data tasks for one ticker/date."""
     ticker = ticker.strip().upper()
     trade_date = trade_date.strip()
     tasks = [
@@ -450,7 +434,6 @@ def get_missing_tasks(
 
 @_index_transaction
 def mark_resolved_tasks_consumed(ticker: str, trade_date: str) -> None:
-    """Archive resolved retry outputs after a fresh full analysis completes."""
     ticker = ticker.strip().upper()
     trade_date = trade_date.strip()
     entries = _load_index()
@@ -485,7 +468,6 @@ def attach_missing_data_snapshot(
     *,
     requires_reanalysis: bool = False,
 ) -> dict[str, Any]:
-    """Attach the current active missing-data snapshot to a final state."""
     tasks = get_missing_tasks(ticker, trade_date, active_only=True)
     final_state["missing_data_tasks"] = tasks
     final_state["missing_data_complete"] = len(tasks) == 0
@@ -510,7 +492,6 @@ def sync_missing_snapshot_to_analysis_log(
     *,
     requires_reanalysis: bool | None = None,
 ) -> None:
-    """Update an already-saved report JSON with the latest missing-data snapshot."""
     path = analysis_log_path(ticker, trade_date)
     if not path.exists():
         return
@@ -591,10 +572,6 @@ def _tool_registry() -> dict[str, Any]:
 
 
 def _with_required_date(tool: Any, args: Any, trade_date: str) -> Any:
-    """升级前记下的调用可能没传 curr_date 或传了空值（v0.5.21 起财报三表必填），按任务的分析日补上。
-
-    只用于这次重试调用；记录结果时仍用原参数，才能对上原来的任务。
-    """
     if not isinstance(args, dict) or str(args.get("curr_date") or "").strip():
         return args
     schema = getattr(tool, "args_schema", None)
@@ -610,13 +587,6 @@ def retry_missing_tasks(
     *,
     task_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Retry active missing-data tool calls.
-
-    Returns a summary with resolved/unresolved task records.  The analysis report
-    itself is not mutated here; if all missing tasks resolve, the Web UI can kick
-    off a fresh full analysis so downstream decisions are regenerated from the
-    now-complete data.
-    """
     selected = set(task_ids or [])
     tasks = [
         task

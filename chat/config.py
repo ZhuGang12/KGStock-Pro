@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""KGStock-Pro 对话模块侧栏：只保留大模型连接设置（planning.md 界面第 2 条）。"""
 from __future__ import annotations
 
 import json
@@ -25,12 +24,10 @@ DEFAULT_CONTEXT_WINDOW = 128_000
 
 
 def app_brand() -> str:
-    """当前模式的品牌名：统一返回 KGStock-Pro（合并版对外项目名）。"""
     return "KGStock-Pro"
 
 
 def resolve_context_window(cfg: dict) -> int:
-    """取上下文窗口（tokens）：非法/缺失一律回默认，别让存档里的脏值毁掉用量显示。"""
     try:
         value = int(cfg.get("llm_context_window") or 0)
     except (TypeError, ValueError):
@@ -74,7 +71,6 @@ def save_config(cfg: dict) -> None:
 
 
 def validate_chat_model(cfg: dict) -> str | None:
-    """拦住「模型 ID 没填」，别让它变成服务端的一句 400。"""
     model = str(cfg.get("chat_model") or "").strip()
     if not model or model == _CUSTOM_MODEL_SENTINEL:
         return "模型 ID 没填。请在侧栏填上该供应商实际支持的模型 ID。"
@@ -82,7 +78,6 @@ def validate_chat_model(cfg: dict) -> str | None:
 
 
 def _seed_model_index(saved_provider: str, saved_model: str, provider: str, values: list[str]) -> int:
-    """把存档模型 ID 翻回下拉索引：同供应商命中候选选该项，未命中但有 Custom 选 Custom，否则首项。"""
     if saved_provider == provider and saved_model:
         if saved_model in values:
             return values.index(saved_model)
@@ -92,12 +87,10 @@ def _seed_model_index(saved_provider: str, saved_model: str, provider: str, valu
 
 
 def _sync_model_with_provider() -> None:
-    """换供应商时把模型下拉重置到第一项（该供应商默认型号）。"""
     st.session_state["chat_model_idx"] = 0
 
 
 def render_llm_config() -> dict:
-    """渲染侧栏大模型连接设置，返回 {llm_provider, chat_model, llm_base_url}。"""
     saved = load_saved_config()
 
     st.markdown("#### 🤖 大模型连接")
@@ -111,8 +104,6 @@ def render_llm_config() -> dict:
     )
     provider = _PROVIDER_KEYS[_PROVIDER_DISPLAY.index(provider_label)]
 
-    # 渲染前用上次存档的 ID 播种 widget 键：命中当前供应商候选 → 选中该项；
-    # 未命中的存档 ID（用户手填过）→ 落到「Custom model ID」并预填。
     saved_model = str(saved.get("chat_model") or "").strip()
     if saved_model and "custom_chat_model" not in st.session_state:
         st.session_state["custom_chat_model"] = saved_model

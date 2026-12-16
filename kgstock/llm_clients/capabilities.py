@@ -1,11 +1,3 @@
-"""Declarative capabilities for OpenAI-compatible model adapters.
-
-Different OpenAI-compatible providers do not expose an identical API.  In
-particular, some reasoning models accept a ``tools`` array but reject the
-``tool_choice`` value emitted by LangChain's structured-output binding.  Keep
-those quirks in a small, immutable table so the client adapter does not grow
-model-name conditionals every time a provider adds a model variant.
-"""
 
 from __future__ import annotations
 
@@ -24,7 +16,6 @@ StructuredMethod = Literal[
 
 @dataclass(frozen=True)
 class ModelCapabilities:
-    """API features relevant to structured agent output."""
 
     supports_tool_choice: bool
     supports_json_mode: bool
@@ -72,8 +63,6 @@ _DEFAULT = ModelCapabilities(
 _BY_ID: dict[str, ModelCapabilities] = {
     "deepseek-chat": _DEEPSEEK_CHAT,
     "deepseek-reasoner": _DEEPSEEK_THINKING,
-    # Official current name (V4.1-Flash-1017); same family as deepseek-v4-*:
-    # thinking by default, tool_choice rejected.
     "deepseek-flash": _DEEPSEEK_THINKING,
     "deepseek-v4-flash": _DEEPSEEK_THINKING,
     "deepseek-v4-pro": _DEEPSEEK_THINKING,
@@ -94,7 +83,6 @@ _BY_PATTERN: list[tuple[re.Pattern[str], ModelCapabilities]] = [
 
 
 def get_capabilities(model_name: str) -> ModelCapabilities:
-    """Resolve exact model IDs first, then forward-compatible patterns."""
     if model_name in _BY_ID:
         return _BY_ID[model_name]
     for pattern, capabilities in _BY_PATTERN:

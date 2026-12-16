@@ -1,17 +1,4 @@
 # -*- coding: utf-8 -*-
-"""HeadlessRunner：无 UI 的 KGStock-Pro 对话回合执行器（飞书遥控桥等无头消费方共用）。
-
-设计口径：
-- 不 import streamlit、不 import chat.ui——只复用与界面解耦的 agent/turns/store 三层；
-- `process(text) -> (reply_text, files)`：一条消息进、一段回复 + 待附件文件出，**永不抛**；
-- 斜杠命令路由照抄 ui.dispatch_command 的起回合分支形状（win/full），新增桥专属 `/stop`；
-- 每回合先落盘存档再返回（同 ui._run_worker 的顺序纪律），重启后可 `/continue`；
-- 本回合经 export 落盘的报告作为附件随回复返回（report_journal 登记归属，
-  多 worker 并行时不会互拿对方 report\\ 文件；save_report/导出都会命中）。
-
-并发：一个实例只服务一个用户（BridgeApp per-user runner，同用户 FIFO 保证同时最多
-一个回合金口）；`_lock` 防消费方误并行撕裂 agent.messages。附件归属见 report_journal。
-"""
 from __future__ import annotations
 
 import threading
@@ -34,7 +21,6 @@ _HELP_FOOTER = (
 
 
 def build_llm(cfg: dict):
-    """供应商 → LangChain LLM 的接缝。"""
     from kgstock.llm_clients.factory import create_llm_client
 
     return create_llm_client(
@@ -45,7 +31,6 @@ def build_llm(cfg: dict):
 
 
 class HeadlessRunner:
-    """一条消息进、一段回复出的无头回合执行器（单会话）。"""
 
     def __init__(self, cfg: dict | None = None, build_llm=None, agent_factory=None,
                  event_sink=None) -> None:
@@ -65,17 +50,15 @@ class HeadlessRunner:
 
 
     def process(self, text: str, on_event=None) -> tuple[str, list[Path]]:
-        """处理一条消息；任何异常都转成错误文本返回，绝不向消费方抛。"""
         with self._lock:
             try:
                 if on_event is None:
                     return self._process_locked(text)
                 return self._process_locked(text, on_event=on_event)
-            except Exception as exc:  # noqa: BLE001 桥循环永不崩（同 ui._run_worker 口径）
+            except Exception as exc:
                 return f"⚠️ 桥接内部错误：{str(exc)[:200]}", []
 
     def stop_current(self) -> bool:
-        """请求中止执行中的回合；无进行中回合返回 False。"""
         control = self._control
         if control is None:
             return False
@@ -211,7 +194,7 @@ class HeadlessRunner:
             return "该会话文件读取失败（可能已损坏），已跳过。", []
         try:
             agent = self._agent_from_saved(record)
-        except Exception as exc:  # noqa: BLE001 存档坏/依赖异常 → 不载入不动状态
+        except Exception as exc:
             return f"载入失败：{str(exc)[:160]}", []
         self.agent = agent
         self.messages_ui = list(record.get("messages_ui") or [])
@@ -251,7 +234,7 @@ class HeadlessRunner:
         try:
             with report_journal.collecting() as fresh:
                 reply = consume_events(events)
-        except Exception as exc:  # noqa: BLE001 LLM/网络异常转文本（同 ui._run_worker）
+        except Exception as exc:
             reply = {
                 "role": "assistant",
                 "content": f"[错误] {exc}\n\n请检查侧栏模型连接与 .env 的 API Key。",
@@ -265,7 +248,7 @@ class HeadlessRunner:
         if interrupted:
             try:
                 agent.finalize_interrupted()
-            except Exception:  # noqa: BLE001 收尾失败不挡存档
+            except Exception:
                 pass
         if keep_pending_continue:
             self.pending_continue = interrupted or self.pending_continue
@@ -284,26 +267,23 @@ class HeadlessRunner:
         return text, files
 
     def _tee_events(self, events):
-        """事件流旁路：逐条喂 event_sink 再原样透传；sink 抛错只吞不断回合。"""
         for ev in events or []:
             try:
                 self.event_sink(ev)
-            except Exception:  # noqa: BLE001 监控旁路永不影响回合（GUI 挂了照常回飞书）
+            except Exception:
                 pass
             yield ev
 
     def _tee_on_event(self, events, on_event):
-        """事件流旁路（进展同步）：逐条喂 on_event 再原样透传；回调抛错只吞不断回合。"""
         for ev in events or []:
             try:
                 on_event(ev)
-            except Exception:  # noqa: BLE001 消费方回调永不影响回合
+            except Exception:
                 pass
             yield ev
 
     @staticmethod
     def _reply_to_text(reply: dict) -> str:
-        """answer 正文 + ask_user 问答的纯文本化（飞书侧 v1 无卡片按钮）。"""
         text = str(reply.get("content") or "")
         ask = reply.get("ask") or {}
         if reply.get("asked"):
@@ -332,7 +312,6 @@ class HeadlessRunner:
         return self.agent
 
     def _agent_from_saved(self, record: dict):
-        """会话存档 → 可继续对话的 agent（照抄 ui.agent_from_saved，llm 接缝走本模块）。"""
         session = ScreeningSession()
         df = store.payload_to_df(record.get("session_df"))
         if df is not None:
@@ -359,7 +338,6 @@ class HeadlessRunner:
         return agent
 
     def _archive(self, interrupted: bool) -> None:
-        """当前会话落盘（失败静默，同 ui._archive_current_session）。"""
         if self.agent is None or not any(m.get("role") == "user" for m in self.messages_ui):
             return
         try:
@@ -368,5 +346,5 @@ class HeadlessRunner:
                 list(self.messages_ui), self.model_info, interrupted,
                 pending_ask=getattr(self.agent, "_pending_ask", None),
             ))
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass

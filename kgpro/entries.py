@@ -1,4 +1,3 @@
-"""kgstockpro-* 命令行入口的薄包装：先 bootstrap 再延迟 import 真实现。"""
 
 from __future__ import annotations
 

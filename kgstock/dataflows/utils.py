@@ -15,15 +15,6 @@ _HAS_CHINESE_RE = re.compile(r"[一-鿿]")
 
 
 def safe_ticker_component(value: str, *, max_len: int = 32) -> str:
-    """Validate ``value`` is safe to interpolate into a filesystem path.
-
-    If the value contains Chinese characters (common when LLMs return stock
-    names instead of codes), automatically resolve it to a 6-digit A-stock
-    code via ``resolve_ticker`` before validation.
-
-    Returns ``value`` unchanged when it matches the allowed pattern; raises
-    ``ValueError`` otherwise.
-    """
     if not isinstance(value, str) or not value:
         raise ValueError(f"ticker must be a non-empty string, got {value!r}")
 

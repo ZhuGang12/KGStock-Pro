@@ -1,16 +1,3 @@
-"""A-stock (China mainland) data vendor for KGStock-Pro.
-
-Zero third-party data dependency (no akshare). All sources are direct HTTP APIs
-or mootdx TCP.
-
-Data sources:
-- mootdx (TCP 7709): OHLCV K-lines, financial snapshots, F10 text
-- Tencent Finance (HTTP GBK): PE/PB/market cap/turnover
-- 东方财富 push2 / datacenter-web (direct HTTP): stock info, dragon-tiger, lockup
-- 新浪财经 (direct HTTP): K-line fallback, financial statements
-- 同花顺 (direct HTTP): consensus EPS, hot stocks, northbound capital flow
-- 财联社 (direct HTTP): global news wire
-"""
 
 from __future__ import annotations
 
@@ -40,14 +27,6 @@ logger = logging.getLogger(__name__)
 
 
 def _get_prefix(code: str) -> str:
-    """6-digit A-stock code -> market prefix for Tencent API.
-
-    The 92 prefix must be checked before the leading-9 rule: the Beijing Stock
-    Exchange started issuing 920xxx codes for new listings in October 2024, and
-    a bare ``startswith("9")`` routes them to Shanghai, where the Tencent quote
-    endpoint returns an empty payload . Only 900xxx (Shanghai B
-    shares) legitimately belongs to ``sh``.
-    """
     if code.startswith(("92", "43", "44")):
         return "bj"
     if code.startswith(("6", "9")):
@@ -58,14 +37,6 @@ def _get_prefix(code: str) -> str:
 
 
 def _reject_non_a_share(original: str, code: str) -> None:
-    """港股/美股代码走到 A 股数据层时当场报错，而不是拿去查 A 股。
-
-    A 股代码恒为 6 位数字。港股是 4~5 位（`00700`）或带 `.HK` 后缀，美股是字母。
-    这些代码此前会被**原样放行**，然后拿去问 mootdx / 腾讯 / 东财——而这些源对
-    不存在的代码往往不报错，只返回空值或僵尸报价（北交所 920 号段就踩过，见
-    `_normalize_ticker` 上游的 `_get_prefix`）。于是模型会拿着一份看起来正常、
-    实际属于别的市场或根本不存在的数据写完整篇报告，报告里完全看不出来。
-    """
     if code.isdigit() and len(code) == 6:
         return
     upper = original.strip().upper()
@@ -86,24 +57,10 @@ def _reject_non_a_share(original: str, code: str) -> None:
 
 
 def validate_analysis_ticker(symbol: str) -> str:
-    """图启动时的入口校验：非法代码在第一个 LLM 调用之前当场报错。
-
-    启动即校验把「分析对象本身不是合法 A 股代码」这类错误挪到零成本位置；
-    模型运行中幻觉出的坏工具参数则由 ToolNode 的 handle_tool_errors 兜住。
-
-    中文名称先经 `safe_ticker_component` 解析成 6 位代码，再走格式校验。
-    """
     return _normalize_ticker(safe_ticker_component(str(symbol).strip().upper()))
 
 
 def _normalize_ticker(symbol: str) -> str:
-    """Strip exchange prefix/suffix, return pure 6-digit code.
-
-    Handles: '688017', 'SH688017', '688017.SH', 'sh688017'
-
-    非 A 股代码（港股 `00700` / `0700.HK`、美股 `AAPL`）会直接报错，不再原样
-    放行去查 A 股数据源。
-    """
     s = symbol.strip().upper()
     for suffix in (".SH", ".SZ", ".BJ"):
         if s.endswith(suffix):
@@ -123,7 +80,6 @@ _code_to_name: dict[str, str] | None = None
 
 
 def _build_name_code_map() -> tuple[dict[str, str], dict[str, str]]:
-    """Build name→code and code→name maps via mootdx (both SH & SZ markets)."""
     global _name_to_code, _code_to_name
     if _name_to_code is not None:
         return _name_to_code, _code_to_name
@@ -157,12 +113,6 @@ def _build_name_code_map() -> tuple[dict[str, str], dict[str, str]]:
 
 
 def resolve_ticker(user_input: str) -> str:
-    """Resolve user input (code or Chinese name) to a 6-digit A-stock code.
-
-    Accepts: '600379', 'SH600379', '600379.SH', '宝光股份'
-    Returns: '600379'
-    Raises: ValueError if not resolvable.
-    """
     s = user_input.strip()
     if not s:
         raise ValueError("输入不能为空")
@@ -196,12 +146,10 @@ _MARKET_TZ = timezone(timedelta(hours=8))
 
 
 def _market_today() -> "date":
-    """A 股市场当前日期（Asia/Shanghai），与主机时区无关。"""
     return datetime.now(_MARKET_TZ).date()
 
 
 def _is_historical(curr_date) -> bool:
-    """分析日期是否早于市场当天。早于 = 这次是在复盘历史，不能拿实时数据当事实。"""
     if not curr_date:
         return False
     try:
@@ -214,12 +162,6 @@ def _is_historical(curr_date) -> bool:
 
 
 def _snapshot_notice(curr_date: str, what: str) -> str:
-    """实时快照被用在历史日期上时，在正文顶部明说。
-
-    有些数据源只提供"此刻"的值（腾讯实时行情、同花顺当前一致预期），拿不到
-    某个历史日的原值。既然补不上，就必须**说出来**——否则模型会把今天的估值
-    当成分析日当天的事实写进报告，而这种污染在报告里完全看不出来。
-    """
     return (
         f"⚠️ 未来函数警告：以下{what}是**此刻的实时快照**，不是 {curr_date} 当天的值。"
         f"本数据源不提供历史时点数据。在复盘历史日期时，**不得**把这些数字当作"
@@ -244,12 +186,6 @@ _mootdx_unavailable_until = 0.0
 
 
 def _candidate_tdx_servers() -> list[tuple[str, int]]:
-    """待试的通达信服务器：先用实测精选的 `_TDX_SERVERS`，再补 mootdx 自带的完整主机表。
-
-    只试精选的那 10 台是不够的——它们要是恰好都不可用，而 mootdx 自带表里还有活着的
-    主机，就会被判成"全网不可达"并记 5 分钟负缓存。这里把两张表合起来去重后逐台验证，
-    覆盖面等同 `bestip`，但不做它那套要跑几分钟的全表测速。
-    """
     servers = list(_TDX_SERVERS)
     seen = set(servers)
     try:
@@ -265,11 +201,6 @@ def _candidate_tdx_servers() -> list[tuple[str, int]]:
 
 
 def _reachable_tdx_servers(servers, timeout: float = 2.0):
-    """并发做 TCP 预筛，返回可连的那些（保持原顺序）。
-
-    只是把"等超时"这件事并行化，不改变优先级：返回顺序仍是候选表顺序，所以实测
-    精选的服务器依旧排在前面、依旧第一个被真实验证。
-    """
     from concurrent.futures import ThreadPoolExecutor
 
     if not servers:
@@ -280,12 +211,6 @@ def _reachable_tdx_servers(servers, timeout: float = 2.0):
 
 
 def _probe_tdx(ip: str, port: int, timeout: float = 2.0) -> bool:
-    """TCP 握手探测通达信服务器端口是否开着。
-
-    ⚠️ 只是**廉价预筛**，通过不代表能取到数：实测存在大量"TCP 三次握手成功、
-    通达信协议握手立刻被 RST"的服务器。选服务器必须再走 `_tdx_client_works()`
-    做一次真实取数验证。
-    """
     try:
         with socket.create_connection((ip, port), timeout=timeout):
             return True
@@ -294,11 +219,6 @@ def _probe_tdx(ip: str, port: int, timeout: float = 2.0) -> bool:
 
 
 def _tdx_client_works(client) -> bool:
-    """验证这台通达信服务器的连接确实能完成一次查询往返（用于挑选可用服务器）。
-
-    用 stock_count(market=1/0)（轻量）证明"连接活着且协议能完成一次往返"即可；
-    K线取不到时由 get_stock_data / get_stock_daily 里的新浪 HTTP fallback 兜底。
-    """
     try:
         return bool(client.stock_count(market=1)) or bool(client.stock_count(market=0))
     except Exception:
@@ -306,11 +226,6 @@ def _tdx_client_works(client) -> bool:
 
 
 def reset_mootdx_client() -> None:
-    """丢弃缓存的 client，让下一次调用重新选服务器。
-
-    单例一旦钉在一台"当时能用、后来挂了"的服务器上，之后每次取数都失败降级且
-    永远不会重选。数据调用发现 mootdx 出错时调它，下一次就能换一台。
-    """
     global _mootdx_client, _mootdx_unavailable_until
     _mootdx_client = None
     _mootdx_unavailable_until = 0.0
@@ -318,24 +233,6 @@ def reset_mootdx_client() -> None:
 
 @contextlib.contextmanager
 def _preserve_mootdx_bestip():
-    """探测期间保护 mootdx 的持久化服务器配置，退出时按需还原。
-
-    `StdQuotes.__init__` 里有 `config.set('BESTIP', {'HQ': self.server})`——**每建一次
-    带 server 的 client 都会写进 mootdx 的配置文件**。逐台探测 38 个候选就等于把用户
-    原本配好的服务器一路覆写，最后留下的是最后一台**失败的**服务器，还会连累同一台
-    机器上其它用 mootdx 的程序。
-
-    🔴 必须先 `setup()` 再快照：新进程里 `config.get("BESTIP")` 返回的是模块默认空值，
-    用户持久化的值要等 `BaseQuotes.__init__` 调 `setup()` 才读进来。快照到空值的话，
-    "还原"反而会把真实配置抹成空——比不还原更糟。
-    实测（mootdx 0.11.7）：setup 前 `{'HQ': ''}`，setup 后 `{'HQ': ['218.6.x.x', 7709]}`。
-
-    用法：`with _preserve_mootdx_bestip() as keep:` —— 选出可用服务器时调 `keep()`
-    表示"这次的覆写是我们想要的，别还原"；不调就在退出时还原。
-
-    ⚠️ **做成上下文管理器而不是手动调还原函数**：此前是在两处分别调 `_restore_bestip()`，
-    再加一条提前返回就会漏掉一处，而漏掉的后果是静默留下一台死服务器。
-    """
     saved = None
     try:
         from mootdx import config as _cfg
@@ -359,14 +256,6 @@ def _preserve_mootdx_bestip():
 
 
 def _get_mootdx_client():
-    """Lazy-init 健壮版 mootdx Quotes client（TCP 连接，可复用）。
-
-    选服务器的顺序：内置服务器表（TCP 预筛 + 真实取数验证）→ bestip 测速 →
-    裸 factory（老用户 config 里已有 IP）。每一级都必须真正取到数据才会被采用，
-    避免把 client 钉死在一台"端口开着但协议不通"的服务器上。
-    全部失败时抛 RuntimeError，并在 `_MOOTDX_RETRY_AFTER_S` 内直接快速失败，
-    不再逐台重探。
-    """
     global _mootdx_client, _mootdx_unavailable_until
     if _mootdx_client is not None:
         return _mootdx_client
@@ -428,12 +317,6 @@ def _get_mootdx_client():
 
 
 def _mootdx_call(method: str, **kwargs):
-    """调用 mootdx 的某个方法，失败就弃用当前服务器。
-
-    选中的服务器随时可能挂掉；不弃用的话单例会一直指着它，之后每次取数都失败降级
-    且永不重选（会反复降级）。取 client 本身失败时不清缓存——那条路径已经
-    在 `_get_mootdx_client` 里做了负缓存，清掉等于取消快速失败。
-    """
     client = _get_mootdx_client()
     try:
         return getattr(client, method)(**kwargs)
@@ -443,10 +326,6 @@ def _mootdx_call(method: str, **kwargs):
 
 
 def _tencent_quote(codes: list[str]) -> dict[str, dict]:
-    """Batch real-time quotes from Tencent Finance (qt.gtimg.cn).
-
-    Returns dict[code] -> {name, price, pe_ttm, pb, mcap_yi, ...}
-    """
     prefixed = [f"{_get_prefix(c)}{c}" for c in codes]
     url = "https://qt.gtimg.cn/q=" + ",".join(prefixed)
     req = urllib.request.Request(url)
@@ -511,28 +390,21 @@ _em_breaker_loaded = [False]
 
 
 class _EmEndpointBlocked(_requests.exceptions.ConnectionError):
-    """该东财端点已被熔断：TTL 内不再发请求，调用方应直接走兜底源或明确失败。"""
+        pass
 
 
 def _em_breaker_path() -> str:
-    """熔断状态盘上位置——跨进程共享的关键（EM_BREAKER_FILE 覆盖）。
-
-    web/chat/飞书桥各是独立进程，纯内存状态每个新进程都要重新撞墙；
-    与 missing_data_tasks.json 同家（~/.kgstock），启动即加载、变更即落盘。
-    """
     return os.environ.get("EM_BREAKER_FILE") or os.path.join(
         os.path.expanduser("~"), ".kgstock", "em_breaker.json"
     )
 
 
 def _em_breaker_key(url: str) -> str:
-    """熔断键 = host + path（忽略 query：同一端点换参数也一样被断）。"""
     m = _re.match(r"https?://([^/]+)(/[^?#]*)?", url)
     return (m.group(1) + (m.group(2) or "")) if m else url
 
 
 def _em_breaker_load() -> None:
-    """首次使用时读盘（调用方持锁）；文件缺失/损坏=静默当空，熔断器永不拖垮数据层。"""
     if _em_breaker_loaded[0]:
         return
     _em_breaker_loaded[0] = True
@@ -547,12 +419,11 @@ def _em_breaker_load() -> None:
                      int(v.get("trips", 1)), False,
                      float(v.get("until", 0.0))],
                 )
-    except Exception:  # noqa: BLE001  没有盘/没权限/半截 JSON 都照常内存运行
+    except Exception:
         pass
 
 
 def _em_breaker_deadline(state: list) -> float:
-    """本次熔断的到期时刻；旧状态文件没有 until 字段时按退避公式现算。"""
     if state[4] > 0:
         return state[4]
     return state[1] + min(
@@ -561,7 +432,6 @@ def _em_breaker_deadline(state: list) -> float:
 
 
 def _em_breaker_seconds_until_midnight(now: float) -> float:
-    """到今晚（本地）零点的秒数——「当天额度用尽」口径的封禁长度。"""
     today = datetime.fromtimestamp(now)
     midnight = (today + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -570,7 +440,6 @@ def _em_breaker_seconds_until_midnight(now: float) -> float:
 
 
 def _em_breaker_save() -> None:
-    """变更即落盘（调用方持锁）；写失败只影响跨进程共享，不影响本进程熔断。"""
     try:
         path = _em_breaker_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -582,25 +451,21 @@ def _em_breaker_save() -> None:
         with open(tmp, "w", encoding="utf-8") as f:
             _json.dump(payload, f)
         os.replace(tmp, path)
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
 
 
 def _em_breaker_ttl(state: list) -> float:
-    """第 n 次熔断的 TTL = 基础值 × 2^(n-1)，封顶 4 小时：封路常持续数小时，
-    固定 30 分钟等于每半小时全体进程排队重撞一次墙（用户实跑原话「非常浪费时间」）。"""
     return min(_EM_BREAKER_TTL * (2 ** max(int(state[2]) - 1, 0)), _EM_BREAKER_TTL_MAX)
 
 
 def _em_breaker_reset() -> None:
-    """清空内存状态并允许重新读盘（测试隔离用；运维直接删 EM_BREAKER_FILE）。"""
     with _em_breaker_lock:
         _em_breaker.clear()
         _em_breaker_loaded[0] = False
 
 
 def _em_breaker_check(url: str) -> None:
-    """入口闸门：熔断开启且未到期 → 立刻抛；到期只放**一张**半开探测票，其余照拦。"""
     if _EM_BREAKER_FAILS <= 0:
         return
     key = _em_breaker_key(url)
@@ -658,7 +523,6 @@ def _em_breaker_record_success(url: str) -> None:
 
 
 def _em_breaker_release(url: str) -> None:
-    """非连接类失败（如 ReadTimeout）不计数，但要归还半开探测票，防永久卡死。"""
     with _em_breaker_lock:
         state = _em_breaker.get(_em_breaker_key(url))
         if state and state[3]:
@@ -666,16 +530,6 @@ def _em_breaker_release(url: str) -> None:
 
 
 def _em_get(url, params=None, headers=None, timeout=15, **kwargs):
-    """东财统一请求入口：自动节流 + 复用 session + 默认 UA + 有上限的连接重试。
-
-    所有 eastmoney.com 接口都应通过它请求，避免多 Agent 高频拉数据被封 IP。
-    串行限流：与上次东财请求间隔 < EM_MIN_INTERVAL 时 sleep 补足 + 0.1~0.5s 随机抖动。
-    传入的 headers 会覆盖 session 默认 UA（用于保留各端点自己的 Referer/Origin）。
-    连接被重置类错误重试 _EM_RETRY_ATTEMPTS 次（指数退避），每次重试用整条 session
-    丢弃连接池里的死 socket，让下一次重新解析 DNS、换 CDN 边缘节点。HTTPS 全被 RST
-    时最后降级明文 HTTP 试一次——实测 TLS 指纹级风控生效期间明文偶尔仍可通行；行情
-    是公开数据，但中间人可篡改，故仅作为兜底中的兜底、放在所有 HTTPS 尝试之后。
-    """
     _em_breaker_check(url)
     last_exc = None
     for attempt in range(_EM_RETRY_ATTEMPTS):
@@ -729,12 +583,6 @@ def _em_get(url, params=None, headers=None, timeout=15, **kwargs):
 
 
 def _conn_error_brief(exc):
-    """把连接层异常压成一行中文原因，供报告正文使用。
-
-    RemoteDisconnected 的 str() 是 "('Connection aborted.', RemoteDisconnected(
-    'Remote end closed connection without response'))"——直接拼进正文会让模型一律写成
-    "连接超时"，误导排查方向（实测根因多为服务端 RST/风控断连，不是网络慢）。
-    """
     if isinstance(exc, _EmEndpointBlocked):
         return str(exc)
     if isinstance(exc, _requests.exceptions.Timeout):
@@ -765,7 +613,6 @@ def _eastmoney_datacenter(
     sort_types: str = "-1",
     page_number: int = 1,
 ) -> list[dict]:
-    """东财数据中心统一查询 — 龙虎榜/解禁 共用."""
     params = {
         "reportName": report_name,
         "columns": columns,
@@ -785,10 +632,6 @@ def _eastmoney_datacenter(
 
 
 def _ths_eps_forecast(code: str) -> pd.DataFrame:
-    """Fetch consensus EPS forecast from 同花顺 (direct HTTP).
-
-    Returns DataFrame with columns roughly: 年度, 预测机构数, 最小值, 均值, 最大值.
-    """
     url = f"https://basic.10jqka.com.cn/new/{code}/worth.html"
     headers = {
         "User-Agent": _UA,
@@ -805,10 +648,6 @@ def _ths_eps_forecast(code: str) -> pd.DataFrame:
 
 
 def _sina_kline_fallback(code: str, start_date: str = None, end_date: str = None) -> pd.DataFrame:
-    """Fetch daily K-line from Sina HTTP API as mootdx fallback.
-
-    Returns DataFrame with columns: Date, Open, High, Low, Close, Volume.
-    """
     prefix = "sh" if code.startswith("6") else "sz"
     url = (
         "http://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
@@ -854,11 +693,6 @@ def _daily_kline(
     start_date: str | None = None,
     end_date: str | None = None,
 ) -> tuple[pd.DataFrame, str]:
-    """日K取数：新浪 HTTP 首选，mootdx(TCP) 备选。返回 (df, data_source)。
-
-    df 列至少含 Date/Open/High/Low/Close/Volume（mootdx 源可能多一列 Amount）。
-    两源都失败/空时抛 ValueError。
-    """
     sina_err: Exception | None = None
     try:
         df = _sina_kline_fallback(code, start_date, end_date)
@@ -905,7 +739,6 @@ def _daily_kline(
 
 
 def _last_ohlcv_date(df: pd.DataFrame) -> pd.Timestamp | None:
-    """Return the latest OHLCV Date in a normalized dataframe."""
     if df is None or df.empty or "Date" not in df.columns:
         return None
     dates = pd.to_datetime(df["Date"], errors="coerce")
@@ -915,7 +748,6 @@ def _last_ohlcv_date(df: pd.DataFrame) -> pd.Timestamp | None:
 
 
 def _normalize_ohlcv_dates(df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize OHLCV Date values to daily granularity."""
     if df is None or df.empty or "Date" not in df.columns:
         return df
     df = df.copy()
@@ -924,7 +756,6 @@ def _normalize_ohlcv_dates(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _needs_sina_supplement(df: pd.DataFrame, target_date: str | None) -> bool:
-    """True when mootdx/cache data is older than the requested cutoff date."""
     if not target_date:
         return False
     last_date = _last_ohlcv_date(df)
@@ -935,7 +766,6 @@ def _needs_sina_supplement(df: pd.DataFrame, target_date: str | None) -> bool:
 
 
 def _merge_ohlcv(primary: pd.DataFrame, supplement: pd.DataFrame) -> pd.DataFrame:
-    """Merge OHLCV frames, preferring supplement rows on duplicate dates."""
     frames = [frame for frame in (primary, supplement) if frame is not None and not frame.empty]
     if not frames:
         return pd.DataFrame(columns=["Date", "Open", "High", "Low", "Close", "Volume"])
@@ -950,7 +780,6 @@ _HS300_SINA_SYMBOL = "sh000300"
 
 
 def _sina_close_series(full_symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
-    """新浪日K收盘价；full_symbol 带市场前缀(sh600519/sz000001/sh000300)。升序 [Date, Close]。"""
     url = (
         "http://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
         "CN_MarketData.getKLineData"
@@ -972,7 +801,6 @@ def _sina_close_series(full_symbol: str, start_date: str, end_date: str) -> pd.D
 
 
 def get_astock_close_series(ticker: str, start_date: str, end_date: str) -> pd.DataFrame:
-    """A股个股收盘价序列（升序 [Date, Close]）；非沪深A股代码返回空表。"""
     try:
         code = _normalize_ticker(ticker)
     except Exception:
@@ -982,7 +810,6 @@ def get_astock_close_series(ticker: str, start_date: str, end_date: str) -> pd.D
 
 
 def get_hs300_close_series(start_date: str, end_date: str) -> pd.DataFrame:
-    """沪深300基准收盘价序列（升序 [Date, Close]）。"""
     return _sina_close_series(_HS300_SINA_SYMBOL, start_date, end_date)
 
 
@@ -992,7 +819,6 @@ def _supplement_stale_ohlcv_with_sina(
     target_date: str | None,
     start_date: str | None = None,
 ) -> tuple[pd.DataFrame, bool]:
-    """Use Sina daily K-line to fill dates missing from mootdx/cache data."""
     if not _needs_sina_supplement(df, target_date):
         return df, False
     try:
@@ -1007,11 +833,6 @@ def _supplement_stale_ohlcv_with_sina(
 
 
 def _load_ohlcv_astock(symbol: str, curr_date: str) -> pd.DataFrame:
-    """Fetch OHLCV via mootdx, cache to CSV, filter by curr_date.
-
-    Mirrors stockstats_utils.load_ohlcv but uses mootdx instead of yfinance.
-    Returns DataFrame with columns: Date, Open, High, Low, Close, Volume
-    """
     from .config import get_config
 
     code = _normalize_ticker(symbol)
@@ -1052,7 +873,6 @@ def _load_ohlcv_astock(symbol: str, curr_date: str) -> pd.DataFrame:
 
 
 def _em_daily_turnover(code: str, start_date: str, end_date: str) -> dict[str, float]:
-    """东财日 K 的换手率：f51=日期、f61=换手率(%)，返回 {\"YYYY-MM-DD\": 百分比}。"""
     market_code = 1 if code.startswith("6") else 0
     params = {
         "secid": f"{market_code}.{code}",
@@ -1083,7 +903,6 @@ def _em_daily_turnover(code: str, start_date: str, end_date: str) -> dict[str, f
 
 
 def _float_shares_astock(code: str) -> float | None:
-    """流通股本（股）。mootdx(TCP) 优先，其次腾讯实时流通市值÷现价——都不依赖东财 HTTP。"""
     try:
         fin = _mootdx_call("finance", symbol=code)
         if fin is not None and not (isinstance(fin, pd.DataFrame) and fin.empty):
@@ -1107,7 +926,6 @@ def _float_shares_astock(code: str) -> float | None:
 
 
 def _volume_unit_factor_from_source(data_source: str) -> int | None:
-    """已知源的 Volume 单位口径：新浪=股(1)，mootdx/腾讯=手(100)；不认识的源返回 None。"""
     if data_source.startswith("sina"):
         return 1
     if data_source.startswith("mootdx"):
@@ -1116,19 +934,13 @@ def _volume_unit_factor_from_source(data_source: str) -> int | None:
 
 
 def _infer_volume_unit_factor(volumes, float_shares: float) -> int | None:
-    """判定 Volume 列的单位：返回 1（股）或 100（手），判不出返回 None。
-
-    A 股单只股票日换手率经验区间约 0.05%~60%；「股」与「手」两种假设相差 100 倍，
-    正常数据只会有一种落进区间。落不进、或两种都落进（异常数据）→ 返回 None，
-    调用方宁可不给换手率，也不能交出一个差 100 倍的数字。
-    """
     values = [float(v) for v in volumes if v is not None and float(v) > 0]
     if not values or float_shares <= 0:
         return None
     median_volume = sorted(values)[len(values) // 2]
     ratio = median_volume / float_shares
 
-    plausible = lambda r: 5e-4 <= r <= 0.6  # noqa: E731  0.05% ~ 60%
+    plausible = lambda r: 5e-4 <= r <= 0.6
     as_shares = plausible(ratio)
     as_lots = plausible(ratio * 100)
     if as_shares and not as_lots:
@@ -1143,7 +955,6 @@ def get_stock_data(
     start_date: Annotated[str, "Start date in yyyy-mm-dd format"],
     end_date: Annotated[str, "End date in yyyy-mm-dd format"],
 ) -> str:
-    """Get OHLCV stock price data (Sina HTTP first, mootdx TCP as backup)."""
     code = _normalize_ticker(symbol)
 
     try:
@@ -1266,7 +1077,6 @@ def get_indicators(
     curr_date: Annotated[str, "Current trading date, YYYY-mm-dd"],
     look_back_days: Annotated[int, "how many days to look back"],
 ) -> str:
-    """Get technical indicators using stockstats on mootdx OHLCV data."""
     from stockstats import wrap
 
     code = _normalize_ticker(symbol)
@@ -1315,12 +1125,6 @@ def get_indicators(
 
 
 def _fundamentals_info_fallback(code: str, lines: list) -> None:
-    """push2 个股信息（行业/上市日期）的数据中心兜底：F10 基础表 RPT_F10_ORG_BASICINFO。
-
-    datacenter-web 与 push2 不同子域；行业取东财二级(BOARD_NAME_2LEVEL)，
-    与快照兜底源同款口径。股本/市值不在此补——get_fundamentals 上文的
-    mootdx/腾讯 段已覆盖。
-    """
     prefix = _get_prefix(code).upper()
     rows = _eastmoney_datacenter(
         "RPT_F10_ORG_BASICINFO",
@@ -1343,7 +1147,6 @@ def get_fundamentals(
     ticker: Annotated[str, "A-stock code"],
     curr_date: Annotated[str, "current date"] = None,
 ) -> str:
-    """Get company fundamentals from Tencent + mootdx + Eastmoney + 同花顺."""
     code = _normalize_ticker(ticker)
 
     try:
@@ -1428,7 +1231,7 @@ def get_fundamentals(
                 logger.warning("eastmoney push2 stock info failed for %s: %s", code, e)
             try:
                 _fundamentals_info_fallback(code, lines)
-            except Exception as e2:  # noqa: BLE001
+            except Exception as e2:
                 logger.warning("fundamentals info fallback failed for %s: %s", code, e2)
 
         try:
@@ -1516,7 +1319,6 @@ def get_fundamentals(
 
 
 def _sina_stock_code(code: str) -> str:
-    """Pure 6-digit code → sina format (sh688017 / sz000001 / bj832000)."""
     return f"{_get_prefix(code)}{code}"
 
 
@@ -1528,7 +1330,6 @@ _REPORT_DEADLINE_MONTHS = {3: 1, 6: 2, 9: 1, 12: 4}
 
 
 def _report_deadline(report_date: pd.Series) -> pd.Series:
-    """报告期 → 法定披露截止日（报告期都是月末，按月末顺延）；非标准报告期保守按 4 个月。"""
     deadline = report_date + pd.offsets.MonthEnd(4)
     for month, lag in _REPORT_DEADLINE_MONTHS.items():
         hit = report_date.dt.month == month
@@ -1537,7 +1338,6 @@ def _report_deadline(report_date: pd.Series) -> pd.Series:
 
 
 def _sina_report_num(curr_date: str = None) -> int:
-    """要取的期数：接口按最新在前返回，20 期只覆盖最近 5 年，回看越早要取得越多，否则过滤后是空表。"""
     if not curr_date:
         return 20
     try:
@@ -1550,10 +1350,6 @@ def _sina_report_num(curr_date: str = None) -> int:
 def _get_financial_report_sina(
     code: str, report_type: str, freq: str, curr_date: str = None,
 ) -> pd.DataFrame:
-    """Shared helper: fetch financial report via Sina direct HTTP API.
-
-    report_type: '资产负债表' | '利润表' | '现金流量表'
-    """
     _report_type_map = {
         "资产负债表": "fzb",
         "利润表": "lrb",
@@ -1663,7 +1459,6 @@ def get_balance_sheet(
     freq: Annotated[str, "frequency: 'annual' or 'quarterly'"] = "quarterly",
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None,
 ) -> str:
-    """Get balance sheet via Sina direct HTTP API."""
     code = _normalize_ticker(ticker)
 
     try:
@@ -1691,7 +1486,6 @@ def get_cashflow(
     freq: Annotated[str, "frequency: 'annual' or 'quarterly'"] = "quarterly",
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None,
 ) -> str:
-    """Get cash flow statement via Sina direct HTTP API."""
     code = _normalize_ticker(ticker)
 
     try:
@@ -1719,7 +1513,6 @@ def get_income_statement(
     freq: Annotated[str, "frequency: 'annual' or 'quarterly'"] = "quarterly",
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None,
 ) -> str:
-    """Get income statement via Sina direct HTTP API."""
     code = _normalize_ticker(ticker)
 
     try:
@@ -1743,7 +1536,6 @@ def get_income_statement(
 
 
 def _fetch_news_eastmoney(code: str, page_size: int = 20) -> list[dict]:
-    """Direct East Money search API for individual stock news."""
     url = "https://search-api-web.eastmoney.com/search/jsonp"
     inner_param = {
         "uid": "",
@@ -1803,8 +1595,6 @@ def _fetch_news_sina(
     until: "datetime | None" = None,
     max_pages: int = _SINA_NEWS_MAX_PAGES,
 ) -> list[dict]:
-    """Sina Finance stock news API (backup source).
-    """
     prefix = _get_prefix(code)
     headers = {
         "User-Agent": (
@@ -1855,8 +1645,6 @@ def get_news(
     start_date: Annotated[str, "Start date yyyy-mm-dd"],
     end_date: Annotated[str, "End date yyyy-mm-dd"],
 ) -> str:
-    """Get stock-specific news via East Money direct API (Sina as fallback).
-    """
     code = _normalize_ticker(ticker)
 
     start_dt = datetime.strptime(start_date, "%Y-%m-%d")
@@ -1962,8 +1750,6 @@ def get_global_news(
     look_back_days: Annotated[int, "Days to look back"] = 7,
     limit: Annotated[int, "Max articles"] = 10,
 ) -> str:
-    """Get China/global financial news via direct HTTP (CLS + Eastmoney).
-    """
     start_dt = datetime.strptime(curr_date, "%Y-%m-%d") - relativedelta(
         days=look_back_days
     )
@@ -2130,7 +1916,6 @@ def _fmt_signed_int(v) -> str:
 
 
 def _insider_fallback_f10(code: str) -> str:
-    """mootdx F10「股东研究」兜底路径（东财数据中心不可用时的原实现）。"""
     try:
         text = _mootdx_call("F10", symbol=code, name="股东研究")
 
@@ -2192,12 +1977,6 @@ def get_insider_transactions(
         "Analysis date YYYY-MM-DD; default today. Pass the trade date when replaying history.",
     ] = None,
 ) -> str:
-    """Get insider (董监高) and major-shareholder trading details.
-
-    Primary source: 东财数据中心 — 高管持股变动 (RPT_EXECUTIVE_HOLD_DETAILS) +
-    股东增减持公告 (RPT_SHARE_HOLDER_INCREASE), window = curr_date 往前 6 个月。
-    Fallback: mootdx F10「股东研究」(通达信服务器栏目目录可能不含该栏目)。
-    """
     code = _normalize_ticker(ticker)
 
     try:
@@ -2311,7 +2090,6 @@ def get_profit_forecast(
     ticker: Annotated[str, "A-stock code"],
     curr_date: Annotated[str, "current date — 用于判断是否在复盘历史"] = None,
 ) -> str:
-    """Get consensus EPS forecasts with forward valuation (同花顺 direct HTTP)."""
     code = _normalize_ticker(ticker)
 
     try:
@@ -2404,7 +2182,6 @@ _THS_RETRY_BASE_DELAY = float(os.environ.get("THS_RETRY_BASE_DELAY", "1.0"))
 
 
 def _ths_get_json(url, headers=None, timeout=10):
-    """同花顺 JSON 请求：有上限重试 + 指数退避，空 body/非 JSON 视为失败重试。"""
     last_exc = None
     for attempt in range(_THS_RETRY_ATTEMPTS):
         try:
@@ -2433,11 +2210,6 @@ def _ths_get_json(url, headers=None, timeout=10):
 def get_hot_stocks(
     curr_date: Annotated[str, "Date YYYY-MM-DD, empty string for today"] = "",
 ) -> str:
-    """Get strong stocks with topic attribution from 同花顺 editorial team.
-
-    Returns stocks that hit limit-up with human-curated reason tags
-    explaining WHY they surged (e.g. '算力租赁+AI政务').
-    """
     if not curr_date or curr_date.strip() == "":
         curr_date = datetime.now().strftime("%Y-%m-%d")
 
@@ -2507,7 +2279,6 @@ def get_hot_stocks(
 
 
 def _northbound_cache_path() -> str:
-    """Path to local CSV cache for northbound daily close snapshots."""
     from .config import get_config
 
     config = get_config()
@@ -2521,11 +2292,6 @@ def _northbound_cache_path() -> str:
 def _save_northbound_snapshot(
     date_str: str, hgt: float | None, sgt: float | None
 ) -> None:
-    """Append one northbound close snapshot to the local CSV cache (dedup by date).
-
-    hgt/sgt 允许为 None：那条渠道本次没有可信的当日值（同花顺已停更它的分钟序列），
-    写空串占位，**不能**拿上游冻结的末值顶上去——那会让缓存里天天是同一个常数。
-    """
     import csv
 
     path = _northbound_cache_path()
@@ -2565,11 +2331,6 @@ def _save_northbound_snapshot(
 def _load_northbound_history(
     n: int = 20,
 ) -> list[tuple[str, float | None, float | None]]:
-    """Load last N days of northbound close data from local cache.
-
-    某一渠道停披后缓存里那一列是空的，按 None 返回而非抛错，
-    由调用方决定怎么展示。
-    """
     import csv
 
     path = _northbound_cache_path()
@@ -2600,10 +2361,6 @@ _NORTHBOUND_NETBUY_UNDISCLOSED_SINCE = "2024-08-16"
 
 
 def _hexin_daychart() -> dict:
-    """同花顺沪深股通当日分钟级累计净买入：{time:[], hgt:[], sgt:[]}（单位亿元）。
-
-    单独拆出来是为了可测：调用方必须自己判断三条序列是否等长（见 get_northbound_flow）。
-    """
     import requests
 
     headers = {
@@ -2623,11 +2380,6 @@ def _hexin_daychart() -> dict:
 
 
 def _em_northbound_daily(curr_date: str = "", limit: int = 20) -> list[dict]:
-    """东财「北向资金」每日记录（RPT_MUTUAL_DEAL_HISTORY，MUTUAL_TYPE=005＝沪股通+深股通合计）。
-
-    金额字段单位是**百万元**（见上方 KG 注释），本函数原样返回、不做换算；调用方 /100 转亿元。
-    net_amt 在 _NORTHBOUND_NETBUY_UNDISCLOSED_SINCE 之后为 None（交易所停止披露）。
-    """
     page_size = limit
     if _is_historical(curr_date):
         gap_days = (
@@ -2677,12 +2429,6 @@ def get_northbound_flow(
         bool, "Include historical daily data (last 20 trading days)"
     ] = False,
 ) -> str:
-    """Northbound capital flow (沪深股通): 同花顺当日分钟级 + 东财每日记录 + 本地缓存。
-
-    Realtime: minute-level cumulative net buying for HGT(沪股通)/SGT(深股通)，
-              某一渠道停更时只报还可信的那一条，**绝不**用冻结值凑合计。
-    History : 东财每日净买额（2024-08-16 之前）或成交总额趋势（其后），按 curr_date 截断。
-    """
     historical = _is_historical(curr_date)
 
     lines = [
@@ -2923,11 +2669,6 @@ _BAIDU_PAE_HEADERS = {
 def get_concept_blocks(
     ticker: Annotated[str, "A-stock code (e.g. 688017)"],
 ) -> str:
-    """Get concept/sector/region blocks that a stock belongs to (百度股市通).
-
-    Returns industry classification (申万), concept themes, and region.
-    Each block includes current day's change percentage.
-    """
     import requests
 
     code = _normalize_ticker(ticker)
@@ -2992,11 +2733,6 @@ def get_concept_blocks(
 
 
 def _sina_fund_flow_daily(code: str) -> list[tuple]:
-    """新浪个股日级资金流兜底源，返回升序 [(日期, 主力, 小单, 中单, 大单, 超大单)]，单位元。
-
-    接口按最新在前返回；netamount 是全部单类净流入之和（全天净额），
-    "主力"对应 r0_net(超大)+r1_net(大)，分类阈值与东财略有出入。
-    """
     url = (
         "https://vip.stock.finance.sina.com.cn/quotes_service/api/"
         "json_v2.php/MoneyFlow.ssl_qsfx_lscjfb"
@@ -3032,16 +2768,6 @@ def get_fund_flow(
         bool, "Include historical daily fund flow (last 20 days)"
     ] = True,
 ) -> str:
-    """Get individual stock fund flow from 东财 push2/push2his.
-
-    Realtime: minute-level main/large/medium/small/super order net inflow.
-    History: daily net inflow for 20 trading days (push2his; falls back to
-    Sina ssl_qsfx_lscjfb when the EM endpoint is breaker-blocked — main force
-    there means super+large orders, thresholds slightly differ).
-
-    V0.2.7: replaced 百度 PAE (fundflow/fundsortlist, offline since 2026-05)
-    with 东财 push2 fund flow API.
-    """
     code = _normalize_ticker(ticker)
     secid = f"1.{code}" if code.startswith("6") else f"0.{code}"
     lines = [
@@ -3112,7 +2838,7 @@ def get_fund_flow(
                     "No realtime fund flow (non-trading hours or holiday)"
                 )
 
-        hist_rows = []  # 升序 (日期, 主力, 小单, 中单, 大单, 超大单)，元
+        hist_rows = []
         hist_source = "东财 push2his"
         hist_err = None
         if include_history:
@@ -3223,17 +2949,6 @@ def get_dragon_tiger_board(
     trade_date: str,
     look_back_days: int = 30,
 ) -> str:
-    """Get dragon-tiger board (龙虎榜) appearances and seat details.
-
-    Args:
-        ticker: 6-digit A-share code, e.g. '000858'
-        trade_date: YYYY-MM-DD
-        look_back_days: how many days back to search (default 30)
-
-    Returns:
-        Formatted text with LHB appearances, top buyer/seller seats,
-        and institutional activity.
-    """
     code = _normalize_ticker(ticker)
     end_dt = datetime.strptime(trade_date, "%Y-%m-%d")
     start_dt = end_dt - pd.Timedelta(days=look_back_days)
@@ -3342,17 +3057,6 @@ def get_lockup_expiry(
     trade_date: str,
     forward_days: int = 90,
 ) -> str:
-    """Get lockup expiry schedule for a stock.
-
-    Args:
-        ticker: 6-digit A-share code
-        trade_date: YYYY-MM-DD
-        forward_days: how many days forward to check (default 90)
-
-    Returns:
-        Formatted text with historical unlock records and upcoming
-        expiry calendar with impact metrics.
-    """
     code = _normalize_ticker(ticker)
     lines = [f"# 限售解禁日历 | {code} | {trade_date}"]
 
@@ -3420,8 +3124,6 @@ _THS_HY_MAX_PAGES = int(os.environ.get("THS_HY_MAX_PAGES", "4"))
 
 
 def _stock_industry_name(code: str) -> str:
-    """东财个股信息 f127：目标股票所属行业名（如「半导体」）。失败返回空串。
-    """
     try:
         market_code = 1 if code.startswith("6") else 0
         r = _em_get(
@@ -3441,7 +3143,6 @@ def _stock_industry_name(code: str) -> str:
 
 
 def _to_float(value):
-    """转 float，转不动返回 None；行业榜单两源共用，缺值统一由渲染层打 "-"。"""
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -3449,8 +3150,6 @@ def _to_float(value):
 
 
 def _em_industry_boards() -> tuple[list[dict], int, Exception | None]:
-    """东财 push2 clist 行业板块翻页取数，返回 ``(rows, total, err)``。
-    """
     url = "https://push2.eastmoney.com/api/qt/clist/get"
     fields = "f2,f3,f4,f6,f12,f13,f14,f62,f104,f105,f128,f136,f140,f141,f207"
 
@@ -3513,10 +3212,6 @@ def _em_industry_boards() -> tuple[list[dict], int, Exception | None]:
 
 
 def _parse_ths_hy_rows(html: str) -> list[dict]:
-    """解析同花顺行业板块整页 HTML 表格。
-
-    只收「首列是整数」的行，避免把表头、翻页条之类非数据行混进榜单。
-    """
     rows: list[dict] = []
     for tr in _re.findall(r"<tr[^>]*>(.*?)</tr>", html, _re.S):
         cells = [
@@ -3544,11 +3239,6 @@ def _parse_ths_hy_rows(html: str) -> list[dict]:
 
 
 def _ths_industry_boards() -> list[dict]:
-    """同花顺行业板块榜单：东财 clist 被风控 RST 时的兜底源。失败返回空表。
-
-    走整页 HTML（ajax 路径会 401），用普通 requests 而非 _em_get（非东财源，
-    不占东财节流额度）。页序本身就是涨跌幅降序，但仍交给渲染层重排，防服务端改序。
-    """
     headers = {"User-Agent": _UA, "Referer": "http://q.10jqka.com.cn/thshy/"}
     rows: list[dict] = []
     seen_names: set = set()
@@ -3589,11 +3279,6 @@ def _render_industry_table(
     err: Exception | None = None,
     top_n: int = 20,
 ) -> None:
-    """渲染行业榜单：按涨跌幅降序 + 真·前 top_n/后 top_n + 无条件补列目标行业行。
-
-    exact_only=True 用于跨分类的兜底源——只认同名板块，相近但不同名的板块
-    不能当成"目标股票所属行业"写进报告。
-    """
 
     def _sort_key(row):
         pct = row.get("pct")
@@ -3690,28 +3375,6 @@ def get_industry_comparison(
     trade_date: str,
     top_n: int = 20,
 ) -> str:
-    """Get industry sector performance comparison.
-
-    Fetches ALL Eastmoney industry boards (paginated to cover data.total),
-    ranks them client-side by daily change, shows top/bottom ``top_n``, and
-    always includes the row of the industry the target stock belongs to
-    (marked with a star), even when it falls outside those ranges.
-
-    When the Eastmoney board-listing endpoint is unavailable (its TLS-fingerprint
-    risk control resets the connection) or paginates incompletely, the complete
-    THS (同花顺) industry ranking is used instead and the source switch is
-    stated in the output; classification and inflow semantics differ between the
-    two sources.
-
-    Args:
-        ticker: 6-digit A-share code (used to identify relevant sector)
-        trade_date: YYYY-MM-DD
-        top_n: number of top/bottom industries to show (default 20)
-
-    Returns:
-        Formatted text with sector performance ranking, highlighting
-        the sector the target stock belongs to.
-    """
     code = _normalize_ticker(ticker)
     lines = [f"# 行业横向对比 | {code} | {trade_date}"]
 
@@ -3775,7 +3438,6 @@ def get_industry_comparison(
 
 
 def _fmt_hold_num_shares(num) -> str:
-    """持股数（股）折算成 万股/亿股，方便模型直接引用。"""
     try:
         n = float(num)
     except (TypeError, ValueError):
@@ -3786,8 +3448,6 @@ def _fmt_hold_num_shares(num) -> str:
 
 
 def _fmt_hold_change(change) -> str:
-    """HOLD_NUM_CHANGE 混合格式：文本（不变/增持/减持）直接返回，数字折算万股。
-    """
     text = str(change or "").strip()
     if not text or text in ("不变", "增持", "减持", "新进", "-"):
         return text or "-"
@@ -3806,8 +3466,6 @@ def get_top_shareholders(
     curr_date: Annotated[str, "Analysis date yyyy-mm-dd"] = None,
     periods: int = 4,
 ) -> str:
-    """前十大股东 + 前十大流通股东名册（东财数据中心 F10，按报告期）。
-    """
     code = _normalize_ticker(ticker)
     historical = curr_date is not None and _is_historical(curr_date)
     lines = [f"# 前十大股东名册 | {code} | 截至 {curr_date or '今日'}"]
@@ -3933,8 +3591,6 @@ def get_dividend_history(
     curr_date: Annotated[str, "Analysis date yyyy-mm-dd"] = None,
     years: int = 6,
 ) -> str:
-    """现金分红/送转明细与年度汇总（东财数据中心 RPT_SHAREBONUS_DET）。
-    """
     code = _normalize_ticker(ticker)
     historical = curr_date is not None and _is_historical(curr_date)
     cutoff = str(curr_date)[:10] if historical else ""
@@ -4083,8 +3739,6 @@ def get_margin_trading(
     ticker: str,
     curr_date: Annotated[str, "Analysis date yyyy-mm-dd"],
 ) -> str:
-    """融资融券明细与多空杠杆趋势（东财数据中心 RPTA_WEB_RZRQ_GGMX）。
-    """
     code = _normalize_ticker(ticker)
     cutoff = str(curr_date or "")[:10]
     try:
@@ -4200,8 +3854,6 @@ def get_convertible_bonds(
     ticker: str,
     curr_date: Annotated[str, "Analysis date yyyy-mm-dd"],
 ) -> str:
-    """可转债发行明细与影响分析素材（东财数据中心 RPT_BOND_CB_LIST）。
-    """
     code = _normalize_ticker(ticker)
     cutoff = str(curr_date or "")[:10]
     try:
@@ -4350,8 +4002,6 @@ def get_convertible_bonds(
 
 
 def _emweb_f10_company(code: str) -> dict:
-    """F10 公司概况（东财 emweb PageAjax）。`STR_CODEH` 即 H 股代码（如 "06030.HK"），无 H 股为 None。
-    """
     prefix = _get_prefix(code).upper()
     r = _em_get(
         "https://emweb.securities.eastmoney.com/PC_HSF10/CompanySurvey/PageAjax",
@@ -4364,8 +4014,6 @@ def _emweb_f10_company(code: str) -> dict:
 
 
 def _tencent_hk_quote(hcode: str) -> dict:
-    """腾讯港股实时行情（qt.gtimg.cn/q=hkXXXXX，GBK）。只取与东财交叉验证过的字段。
-    """
     req = urllib.request.Request("https://qt.gtimg.cn/q=hk" + hcode)
     req.add_header("User-Agent", _UA)
     raw = urllib.request.urlopen(req, timeout=10).read().decode("gbk")
@@ -4396,8 +4044,6 @@ def _tencent_hk_quote(hcode: str) -> dict:
 
 
 def _tencent_fx_hkdcny() -> tuple[float, str]:
-    """腾讯港元/人民币中间价（whHKDCNY）。返回 (汇率, 报价日期)；失败返回 (0.0, "")。
-    """
     try:
         req = urllib.request.Request("https://qt.gtimg.cn/q=whHKDCNY")
         req.add_header("User-Agent", _UA)
@@ -4418,10 +4064,6 @@ def _tencent_fx_hkdcny() -> tuple[float, str]:
 
 
 def _tencent_kline_closes(market_code: str, days: int = 120, hk: bool = False) -> list[dict]:
-    """腾讯日 K（web.ifzq.gtimg.cn，前复权），返回 [{"date","close"}] 时序正序。
-
-    market_code 形如 "hk06030" / "sh600030"；港股端点 hkfqkline、A股端点 fqkline。
-    """
     app = "hkfqkline" if hk else "fqkline"
     url = f"https://web.ifzq.gtimg.cn/appstock/app/{app}/get"
     req = urllib.request.Request(url + f"?param={market_code},day,,,{days},qfq")
@@ -4443,8 +4085,6 @@ def get_ah_shares(
     ticker: str,
     curr_date: Annotated[str, "Analysis date yyyy-mm-dd"],
 ) -> str:
-    """A+H 股详情与 AH 溢价（东财 F10 检测 + 腾讯港股行情/K线/港元中间价）。
-    """
     code = _normalize_ticker(ticker)
     cutoff = str(curr_date or "")[:10]
     try:
@@ -4578,7 +4218,6 @@ _ORG_HOLD_MAX_PERIODS = 8
 
 
 def _fmt_hold_value(value) -> str:
-    """持股市值（元）折算成 万元/亿元。"""
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -4589,10 +4228,6 @@ def _fmt_hold_value(value) -> str:
 
 
 def _fmt_hold_ratio(value) -> str:
-    """持股比例保留两位小数并带 %（实测 RPT_MAIN_ORGHOLD 原值带 8 位小数，裸印淹模型上下文）。
-
-    缺失/NaN 返回 "-"——**不带 % 号**（终审 minor：「占总股本 -%」是渲染 bug）。
-    """
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -4604,7 +4239,6 @@ def get_institutional_holdings(
     ticker: str,
     curr_date: Annotated[str, "Analysis date yyyy-mm-dd"] = None,
 ) -> str:
-    """机构持股结构（近 8 期分类汇总）+ 宽基指数归属（东财数据中心 RPT_MAIN_ORGHOLD / RPT_INDEX_TS_COMPONENT）。"""
     code = _normalize_ticker(ticker)
     historical = curr_date is not None and _is_historical(curr_date)
     lines = [f"# 机构持股与指数归属 | {code} | 截至 {curr_date or '今日'}"]
@@ -4735,12 +4369,6 @@ def _em_datacenter_table(
     page_size: int = _DC_TABLE_PAGE_SIZE,
     max_pages: int = 40,
 ) -> tuple[pd.DataFrame, Exception | None]:
-    """东财数据中心通用分页拉全表，返回 ``(df, err)``。
-
-    err 非空表示翻页被中断或达到 max_pages 上限，此时 df 是**残缺**表，调用方必须
-    按残缺处理（与 _em_industry_boards 同款语义）。单页异常即停止翻页（继续硬打会
-    加深东财风控）。
-    """
     rows: list[dict] = []
     err: Exception | None = None
     for page in range(1, max_pages + 1):
@@ -4758,7 +4386,7 @@ def _em_datacenter_table(
         try:
             r = _em_get(_DATACENTER_URL, params=params, timeout=15)
             d = r.json()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             err = exc
             logger.warning("datacenter table %s page %s failed: %s", report_name, page, exc)
             break
@@ -4796,7 +4424,6 @@ _QUOTE_BATCH_SIZE = 50
 
 
 def _snapshot_via_clist() -> pd.DataFrame:
-    """主源：东财 push2 clist 全市场快照（列契约见 get_market_snapshot）。"""
     url = "https://push2.eastmoney.com/api/qt/clist/get"
     rows: list[dict] = []
     seen: set = set()
@@ -4815,7 +4442,7 @@ def _snapshot_via_clist() -> pd.DataFrame:
         try:
             r = _em_get(url, params=params, timeout=15)
             data = (r.json() or {}).get("data") or {}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if not rows:
                 raise
             raise RuntimeError(f"全市场快照翻页中断（已取 {len(rows)} 只）: {exc}") from exc
@@ -4865,10 +4492,6 @@ def _snapshot_via_clist() -> pd.DataFrame:
 
 
 def _snapshot_via_datacenter_tencent() -> pd.DataFrame:
-    """兜底源：数据中心 F10 基础表（代码/名称/行业）× 腾讯批量报价（行情数值）。
-
-    行数低于 _SNAPSHOT_FALLBACK_MIN_ROWS 下限抛错——与主源同款护栏，绝不返回残缺表。
-    """
     df, err = _em_datacenter_table(
         "RPT_F10_ORG_BASICINFO",
         columns="SECURITY_CODE,SECURITY_NAME_ABBR,BOARD_NAME_2LEVEL",
@@ -4895,7 +4518,7 @@ def _snapshot_via_datacenter_tencent() -> pd.DataFrame:
             try:
                 quotes.update(_tencent_quote(chunk))
                 break
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 if attempt:
                     raise RuntimeError(
                         f"兜底行情批次失败({len(chunk)}只): {_conn_error_brief(exc)}"
@@ -4935,36 +4558,29 @@ def _snapshot_via_datacenter_tencent() -> pd.DataFrame:
 
 
 def get_market_snapshot(force_refresh: bool = False) -> pd.DataFrame:
-    """沪深京 A 股全市场快照，当日磁盘缓存；主源东财 push2 clist、兜底数据中心×腾讯。
-
-    列固定为 ``code,name,price,pct_chg,pe_ttm,pb,mcap_yi,float_mcap_yi,industry``；
-    市值/流通市值单位亿元，价格类缺失值（东财「-」占位）折成 NaN。主源翻页中断时抛错，
-    绝不缓存也不返回残缺表——对话筛选拿残缺表排名会得出错误结论。clist 被端点级风控
-    整批 RST 时自动走兜底源，两路都挂才报错。
-    """
     today = str(_market_today())[:10]
     cache_file = os.path.join(_market_cache_dir(), f"snapshot_{today}.json")
     if not force_refresh and os.path.exists(cache_file):
         try:
             with open(cache_file, encoding="utf-8") as f:
                 return pd.DataFrame(_json.load(f))
-        except Exception:  # noqa: BLE001 缓存损坏→忽略重取
+        except Exception:
             logger.warning("snapshot cache unreadable, refetching: %s", cache_file)
 
     try:
         df = _snapshot_via_clist()
-    except Exception as exc:  # noqa: BLE001 端点级风控救不了，转兜底源
+    except Exception as exc:
         logger.warning("东财快照主源失败(%s)，改用兜底源（数据中心 F10 × 腾讯行情）", _conn_error_brief(exc))
         try:
             df = _snapshot_via_datacenter_tencent()
-        except Exception as fb_exc:  # noqa: BLE001
+        except Exception as fb_exc:
             raise RuntimeError(
                 f"全市场快照主源与兜底源均失败（主源：{_conn_error_brief(exc)}；兜底：{fb_exc}）。"
                 "请稍后重试或改用单票工具。"
             ) from exc
     try:
         _write_json_atomic(cache_file, df.to_dict("records"))
-    except Exception as exc:  # noqa: BLE001 缓存写失败不影响返回
+    except Exception as exc:
         logger.warning("snapshot cache write failed: %s", exc)
     return df
 
@@ -4984,7 +4600,6 @@ _NATURE_CORP_WORDS = (
 
 
 def _classify_enterprise_nature(control_holder, real_controler) -> str:
-    """控股股东/实控人名称 → 企业性质（启发式近似，见本节顶部说明）。"""
     holder = str(control_holder or "").strip()
     ctrl = str(real_controler or "").strip()
     text = f"{holder}{ctrl}"
@@ -5002,18 +4617,13 @@ def _classify_enterprise_nature(control_holder, real_controler) -> str:
 
 
 def get_enterprise_nature_map() -> dict[str, str]:
-    """全 A 股 {code: 企业性质}（RPT_F10_ORG_BASICINFO 全表分页 + 启发式归类，当日缓存）。
-
-    性质 ∈ {民营企业, 国有企业, 中央企业, 其他}，为**近似口径**（由实控人名称推断），
-    消费方须在正文注明。非 A 股代码（不匹配 ^(?:[0368]\\d|4[34]|92)\\d{4}$，即沪/深/京）不进表。
-    """
     today = str(_market_today())[:10]
     cache_file = os.path.join(_market_cache_dir(), f"nature_map_{today}.json")
     if os.path.exists(cache_file):
         try:
             with open(cache_file, encoding="utf-8") as f:
                 return _json.load(f)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning("nature cache unreadable, refetching: %s", cache_file)
 
     df, err = _em_datacenter_table(
@@ -5031,7 +4641,7 @@ def get_enterprise_nature_map() -> dict[str, str]:
         )
     try:
         _write_json_atomic(cache_file, out)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.warning("nature cache write failed: %s", exc)
     return out
 
@@ -5040,13 +4650,6 @@ _LOCKUP_MARKET_COLUMNS = ["code", "name", "batch_date", "free_shares", "lift_cap
 
 
 def get_lockup_expiry_market(curr_date: str = "") -> tuple[pd.DataFrame, Exception | None]:
-    """全市场限售解禁批次（RPT_LIFT_STAGE），只保留 ``curr_date`` 当天及以后的批次。
-
-    未来函数防护：复盘时不把已过去的解禁批次当「待解禁」。列：
-    ``code,name,batch_date,free_shares(万股),lift_cap_yi(解禁市值·亿元),type``。
-
-    lift_cap_yi：东财 LIFT_MARKET_CAP 原值单位是万元，/1e4 折算成亿元。
-    """
     ref = str(curr_date or _market_today())[:10]
     raw, err = _em_datacenter_table(
         "RPT_LIFT_STAGE",

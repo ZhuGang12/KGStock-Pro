@@ -1,4 +1,3 @@
-"""Thread-safe progress tracker shared between the background runner and Streamlit UI."""
 
 from __future__ import annotations
 
@@ -28,7 +27,6 @@ STAGE_IDS = [s["id"] for s in PIPELINE_STAGES]
 
 @dataclass
 class ProgressTracker:
-    """Mutable state container updated by the runner thread, read by the UI."""
 
     ticker: str = ""
     trade_date: str = ""
@@ -66,7 +64,6 @@ class ProgressTracker:
         self._pause_gate.set()
 
     def pause(self) -> bool:
-        """Pause pipeline advancement after the current streamed step finishes."""
         with self._lock:
             if (
                 not self.is_running
@@ -81,7 +78,6 @@ class ProgressTracker:
             return True
 
     def resume(self) -> bool:
-        """Allow the runner thread to continue to the next streamed step."""
         with self._lock:
             if not self.is_paused or self.stop_requested:
                 return False
@@ -90,7 +86,6 @@ class ProgressTracker:
             return True
 
     def request_stop(self) -> bool:
-        """Request cancellation and clear user-visible progress immediately."""
         with self._lock:
             if not self.is_running or self.is_complete or self.error or self.stop_requested:
                 return False

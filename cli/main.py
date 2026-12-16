@@ -77,11 +77,6 @@ class MessageBuffer:
         self._processed_message_ids = set()
 
     def init_for_analysis(self, selected_analysts):
-        """Initialize agent status and report sections based on selected analysts.
-
-        Args:
-            selected_analysts: List of analyst type strings (e.g., ["market", "news"])
-        """
         self.selected_analysts = [a.lower() for a in selected_analysts]
 
         self.agent_status = {}
@@ -107,14 +102,6 @@ class MessageBuffer:
         self._processed_message_ids.clear()
 
     def get_completed_reports_count(self):
-        """Count reports that are finalized (their finalizing agent is completed).
-
-        A report is considered complete when:
-        1. The report section has content (not None), AND
-        2. The agent responsible for finalizing that report has status "completed"
-
-        This prevents interim updates (like debate rounds) from counting as completed.
-        """
         count = 0
         for section in self.report_sections:
             if section not in self.REPORT_SECTIONS:
@@ -227,7 +214,6 @@ def create_layout():
 
 
 def format_tokens(n):
-    """Format token count for display."""
     if n >= 1000:
         return f"{n/1000:.1f}k"
     return str(n)
@@ -417,7 +403,6 @@ def update_display(layout, spinner_text=None, stats_handler=None, start_time=Non
 
 
 def get_user_selections():
-    """Get all user selections before starting the analysis display."""
     with open(Path(__file__).parent / "static" / "welcome.txt", "r", encoding="utf-8") as f:
         welcome_ascii = f.read()
 
@@ -567,13 +552,6 @@ def get_user_selections():
 
 
 def get_ticker():
-    """Get ticker symbol from user input.
-
-    Validates the ticker is safe to use as a filesystem path component before
-    returning — it is later interpolated into ``results_dir / ticker / date``
-    and the report path, so an input like ``../../tmp/evil`` would otherwise
-    write outside the intended directory . Re-prompts on invalid input.
-    """
     from kgstock.dataflows.utils import safe_ticker_component
 
     while True:
@@ -585,7 +563,6 @@ def get_ticker():
 
 
 def get_analysis_date():
-    """Get the analysis date from user input."""
     while True:
         date_str = typer.prompt(
             "", default=datetime.datetime.now().strftime("%Y-%m-%d")
@@ -603,13 +580,6 @@ def get_analysis_date():
 
 
 def get_market_window(analysis_date: str) -> tuple:
-    """Prompt for the data start date and derive the analysis look-back window (#16).
-
-    The technical analyst covers price/indicator history from this start date up
-    to the analysis date. Default start is the first day of the analysis month
-    ("monthly" view). Returns ``(days >= 5, start_date)`` — the start date is
-    also put on the config and enforced in code, because deriving it from the
-    day count inside the model proved unreliable."""
     analysis_dt = datetime.datetime.strptime(analysis_date, "%Y-%m-%d").date()
     default_start = analysis_dt.replace(day=1).strftime("%Y-%m-%d")
     while True:
@@ -627,7 +597,6 @@ def get_market_window(analysis_date: str) -> tuple:
 
 
 def save_report_to_disk(final_state, ticker: str, save_path: Path):
-    """Save complete analysis report to disk with organized subfolders."""
     save_path.mkdir(parents=True, exist_ok=True)
     sections = []
 
@@ -711,7 +680,6 @@ def save_report_to_disk(final_state, ticker: str, save_path: Path):
 
 
 def display_complete_report(final_state):
-    """Display the complete analysis report sequentially (avoids truncation)."""
     console.print()
     console.print(Rule("Complete Analysis Report", style="bold green"))
     console.print("[bold yellow]⚠️ 免责声明：本报告由 AI 自动生成，仅供学习研究与技术演示，不构成投资建议。[/bold yellow]")
@@ -769,7 +737,6 @@ def display_complete_report(final_state):
 
 
 def update_research_team_status(status):
-    """Update status for research team members (not Trader)."""
     research_team = ["Bull Researcher", "Bear Researcher", "Research Manager"]
     for agent in research_team:
         message_buffer.update_agent_status(agent, status)
@@ -791,16 +758,6 @@ ANALYST_REPORT_MAP = {
 
 
 def update_analyst_statuses(message_buffer, chunk):
-    """Update analyst statuses based on accumulated report state.
-
-    Logic:
-    - Store new report content from the current chunk if present
-    - Check accumulated report_sections (not just current chunk) for status
-    - Analysts with reports = completed
-    - First analyst without report = in_progress
-    - Remaining analysts without reports = pending
-    - When all analysts done, set Bull Researcher to in_progress
-    """
     selected = message_buffer.selected_analysts
     found_active = False
 
@@ -829,13 +786,9 @@ def update_analyst_statuses(message_buffer, chunk):
             message_buffer.update_agent_status("Bull Researcher", "in_progress")
 
 def extract_content_string(content):
-    """Extract string content from various message formats.
-    Returns None if no meaningful text content is found.
-    """
     import ast
 
     def is_empty(val):
-        """Check if value is empty using Python's truthiness."""
         if val is None or val == '':
             return True
         if isinstance(val, str):
@@ -871,12 +824,6 @@ def extract_content_string(content):
 
 
 def classify_message_type(message) -> tuple[str, str | None]:
-    """Classify LangChain message into display type and extract content.
-
-    Returns:
-        (type, content) - type is one of: User, Agent, Data, Control
-                        - content is extracted string or None
-    """
     from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
     content = extract_content_string(getattr(message, 'content', None))
@@ -896,7 +843,6 @@ def classify_message_type(message) -> tuple[str, str | None]:
 
 
 def format_tool_args(args, max_length=80) -> str:
-    """Format tool arguments for terminal display."""
     result = str(args)
     if len(result) > max_length:
         return result[:max_length - 3] + "..."
@@ -1171,13 +1117,6 @@ def _default(
         help="Delete all saved checkpoints before running (force fresh start).",
     ),
 ):
-    """裸跑 `kgstockpro`（不带子命令）＝ 直接开始分析。
-
-    ⚠️ 这个 callback 是**必须**的：Typer 在只有一个命令时用"单命令模式"，
-    裸跑就等于跑那个命令；一旦注册第二个子命令（v0.5.2 加的 `performance`），
-    它会切换成"命令组模式"，裸跑 `kgstockpro` 直接报 `Missing command` 退出——
-    而 README 和所有文档写的都是裸跑。加子命令时务必保住这条默认路径。
-    """
     if ctx.invoked_subcommand is not None:
         return
     analyze(checkpoint=checkpoint, clear_checkpoints=clear_checkpoints)
@@ -1209,11 +1148,6 @@ def performance(
         False, "--json", help="Print raw JSON instead of the formatted report."
     ),
 ):
-    """决策绩效统计：这套流程过往的判断准不准（零 LLM 调用，只读已结算的记录）。
-
-    数据来自记忆日志：每次分析会落一条决策，下次分析同一只股票时自动拉真实行情
-    回填收益与 alpha。**这不是回测**，详见报告末尾的说明。
-    """
     import json as _json
 
     from kgstock.agents.utils.memory import TradingMemoryLog

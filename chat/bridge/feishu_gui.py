@@ -1,12 +1,4 @@
 # -*- coding: utf-8 -*-
-"""`kgstockpro-feishu` 入口：默认拉起图形监控界面（Streamlit）。
-
-图形界面（chat/bridge/feishu_ui.py）以**子进程**方式启停桥——lark-oapi 的 ws Client
-只有 start() 没有 stop()，「停止机器人」= terminate 子进程才是真断长连接；
-详细通信内容经 KGSTOCK_FS_JOURNAL 指向的 JSONL 事件日志单向喂给界面。
-
-`--no-gui` 保留原无头 CLI（前台跑 feishu_main.main，服务器/低内存场景用）。
-"""
 from __future__ import annotations
 
 import argparse

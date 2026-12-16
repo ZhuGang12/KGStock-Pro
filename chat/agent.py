@@ -1,21 +1,4 @@
 # -*- coding: utf-8 -*-
-"""ChatAgent：bind_tools 手写 ReAct 循环，向 UI 吐事件流。
-
-事件协议（UI 按 type 渲染）：
-    usage       {"type","input_tokens","output_tokens","context_used","context_limit",
-                 "total_tokens","percent","estimated"}
-                 每次模型调用后实时吐一条：context_used≈下一次请求的上下文规模（最近一次
-                 input+output），provider 没回 usage 时按字符估算并置 estimated=True
-    reasoning   {"type","text"}                模型在调用工具前输出的思考/说明
-    tool_call   {"type","name","args"}         即将执行的工具
-    tool_result {"type","name","preview"}      工具结果前 2000 字
-    error       {"type","name","text"}         工具抛异常（同时以 [工具错误] 回给模型）
-    answer      {"type","text","turn_seconds","total_seconds"}
-                最终回答；turn_seconds 本轮耗时、total_seconds 本会话累计分析耗时（秒，round 0.1）
-    ask_user    {"type","question","options"}
-                Agent 向用户提问（options 为 [{label,pros,cons}, ...]，可为空列表）；
-                本轮到此结束，下一条用户输入直接作为该问题的工具结果回填。事件不带 timing 字段。
-"""
 from __future__ import annotations
 
 import json
@@ -40,7 +23,6 @@ DEFAULT_MAX_TOOL_ROUNDS = 200
 
 
 def resolve_max_tool_rounds() -> int:
-    """取单回合允许的最大模型调用轮数：非法/缺失一律回默认。"""
     try:
         value = int(os.environ.get("KGSTOCK_CHAT_MAX_TOOL_ROUNDS") or 0)
     except (TypeError, ValueError):
@@ -114,6 +96,15 @@ _WIN_RULE_TMPL = (
     "转述时必须保留表格里 ★ 档位标记与方向概率前的 ↑/↓ 箭头。\n"
 )
 
+_SCREEN_RULE_TMPL = (
+    "13. 用户要求全市场「多头排列/均线多头（如 5日线>10日线>20日线）」「N日内有过涨停」"
+    "或二者组合的筛选时，必须调用 screen_technical（window 传 N 个交易日，ma_windows 传均线窗口），"
+    "不得用 screen_market 的快照字段代替，也不得自行编造名单；"
+    "工具返回命中数/口径/预览表后如实转述，完整名单已存入会话，可用 refine_current 继续收窄或排序。"
+    "「涨停」判定与多头排列口径以工具返回的说明为准，须向用户注明；"
+    "该工具取数耗时数分钟，返回 [数据源提示] 时如实转告并建议重试。\n"
+)
+
 _ANALYST_RULE_TMPL = (
     "12. 用户要求分析单只 A 股并指明方向（如「技术分析002008」）时，必须调用 run_analysts"
     "（roles 传对应英文名，多个用逗号分隔，全部传 all；可选方向：market 技术 / social 情绪 / "
@@ -124,11 +115,11 @@ _ANALYST_RULE_TMPL = (
     "并按规则 5 提示可保存（缺省 .md）。\n"
 )
 
-_SYSTEM_TMPL = _SYSTEM_TMPL_BASE + _WIN_RULE_TMPL + _ANALYST_RULE_TMPL + _SYSTEM_TMPL_TAIL
+_SYSTEM_TMPL = (_SYSTEM_TMPL_BASE + _WIN_RULE_TMPL + _ANALYST_RULE_TMPL
+                + _SCREEN_RULE_TMPL + _SYSTEM_TMPL_TAIL)
 
 
 def _estimate_tokens(text: str) -> int:
-    """provider 没回 usage 时的粗估：CJK 字符 ≈1 token/字，其余 4 字符 ≈1 token。"""
     cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
     return cjk + max(0, (len(text) - cjk + 3) // 4)
 
@@ -163,7 +154,6 @@ class ChatAgent:
         ]
 
     def _usage_event(self, ai) -> dict:
-        """从 AIMessage.usage_metadata 提取上下文用量；缺失时按消息文本字符估算。"""
         meta = getattr(ai, "usage_metadata", None) or {}
         input_tokens = int(meta.get("input_tokens") or 0)
         output_tokens = int(meta.get("output_tokens") or 0)
@@ -186,9 +176,6 @@ class ChatAgent:
         }
 
     def _run_subagent(self, task: str, control=None) -> str:
-        """全新上下文跑一个子任务：中间消息随对象丢弃，只把最终结论交回主对话。
-
-        control 透传：父回合中止/暂停时，subagent 在自家安全点同样停。"""
         sub = ChatAgent(
             self.llm,
             self.session,
@@ -206,7 +193,6 @@ class ChatAgent:
 
     @staticmethod
     def _parse_options(options_json) -> tuple[list[dict], str]:
-        """options_json → [{label,pros,cons}]；非合法 JSON 数组返回 ([], 错误信息)。"""
         if not options_json:
             return [], ""
         try:
@@ -236,15 +222,6 @@ class ChatAgent:
         }
 
     def _repair_orphaned_tool_calls(self) -> None:
-        """中断弃养修复（合并前终审 Important 1）。
-
-        run() 里 `yield {"type": "tool_call"}` 发生在对应 ToolMessage append 之前；
-        Streamlit 控制流异常（RerunException 等继承 BaseException，罩在 ui._run_turn
-        的 except Exception 之外）可在 yield 处打断消费循环、弃养生成器，messages 便以
-        带 tool_calls 但无回执的 AI 消息结尾——之后每轮请求都会被 OpenAI/Anthropic 400 拒绝。
-        占位回执必须**紧随其孤儿 AI 消息**（API 要求 tool 结果紧跟对应 assistant.tool_calls，
-        append 到末尾会排到 HumanMessage 之后、语义错误），内容沿用 [已跳过] 风格。
-        """
         receipted = {
             str(getattr(m, "tool_call_id", "") or "")
             for m in self.messages
@@ -274,8 +251,6 @@ class ChatAgent:
             self.messages = repaired
 
     def finalize_interrupted(self) -> None:
-        """中止收尾：先给 ask_user 待答状态补「已中止」占位回执（其回执位
-        本留给用户下一条输入，中止后不会再有），再做通用的孤儿 tool_calls 修复。"""
         pending = self._pending_ask
         if pending:
             self._pending_ask = None
@@ -288,7 +263,6 @@ class ChatAgent:
         self._repair_orphaned_tool_calls()
 
     def continue_run(self, control=None) -> Iterator[dict]:
-        """`/continue`：修复上次中止的残局后，以系统指令要求模型从中断处续跑。"""
         self.finalize_interrupted()
         self.messages.append(
             HumanMessage(content="[系统] 上次执行被用户中止，请从中断处继续，勿重跑已完成步骤。")
@@ -308,8 +282,6 @@ class ChatAgent:
         yield from self._run_core(control)
 
     def _run_core(self, control=None) -> Iterator[dict]:
-        """ReAct 主循环。control 非空时在两类安全点检查中断：每轮 invoke 前、
-        每个 tool_call 执行前；暂停在闸口阻塞等 resume，中止则发 interrupted 事件收尾。"""
         started_at = time.perf_counter()
         token = current_session_var.set(self.session)
         llm_token = current_llm_var.set(self.llm)
@@ -372,7 +344,7 @@ class ChatAgent:
                             self._subagent_running = True
                             try:
                                 result = self._run_subagent(task, control)
-                            except Exception as exc:  # noqa: BLE001 subagent 崩溃回错误串
+                            except Exception as exc:
                                 result = f"[工具错误] subagent 执行失败: {exc}"
                             finally:
                                 self._subagent_running = False
@@ -390,7 +362,7 @@ class ChatAgent:
                     else:
                         try:
                             result = str(tool_obj.invoke(args))
-                        except Exception as exc:  # noqa: BLE001 工具异常回给模型继续处理
+                        except Exception as exc:
                             result = f"[工具错误] {exc}"
                             yield {"type": "error", "name": name, "text": str(exc)}
                     self.messages.append(

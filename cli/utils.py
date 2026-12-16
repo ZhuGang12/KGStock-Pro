@@ -19,7 +19,6 @@ ANALYST_ORDER = [
 
 
 def get_ticker() -> str:
-    """Prompt the user to enter a ticker symbol."""
     ticker = questionary.text(
         f"Enter the exact ticker symbol to analyze ({TICKER_INPUT_EXAMPLES}):",
         validate=lambda x: len(x.strip()) > 0 or "Please enter a valid ticker symbol.",
@@ -39,22 +38,12 @@ def get_ticker() -> str:
 
 
 def normalize_ticker_symbol(ticker: str) -> str:
-    """Normalize ticker input while preserving exchange suffixes.
-
-    Also validates the result is safe to interpolate into a filesystem path —
-    the ticker becomes a directory name under ``results_dir`` and the report
-    save path, so an input like ``../../tmp/evil`` would otherwise escape the
-    intended directory . ``safe_ticker_component`` rejects ``/``, ``..``,
-    ``~`` etc. and auto-resolves Chinese names to A-stock codes; it raises
-    ``ValueError`` on anything unsafe.
-    """
     from kgstock.dataflows.utils import safe_ticker_component
 
     return safe_ticker_component(ticker.strip().upper())
 
 
 def get_analysis_date() -> str:
-    """Prompt the user to enter a date in YYYY-MM-DD format."""
     import re
     from datetime import datetime
 
@@ -87,7 +76,6 @@ def get_analysis_date() -> str:
 
 
 def select_analysts() -> List[AnalystType]:
-    """Select analysts using an interactive checkbox."""
     choices = questionary.checkbox(
         "Select Your [Analysts Team]:",
         choices=[
@@ -113,7 +101,6 @@ def select_analysts() -> List[AnalystType]:
 
 
 def select_research_depth() -> int:
-    """Select research depth using an interactive selection."""
 
     DEPTH_OPTIONS = [
         ("Shallow - Quick research, few debate and strategy discussion rounds", 1),
@@ -144,7 +131,6 @@ def select_research_depth() -> int:
 
 
 def _fetch_openrouter_models() -> List[Tuple[str, str]]:
-    """Fetch available models from the OpenRouter API."""
     import requests
     try:
         resp = requests.get("https://openrouter.ai/api/v1/models", timeout=10)
@@ -157,7 +143,6 @@ def _fetch_openrouter_models() -> List[Tuple[str, str]]:
 
 
 def select_openrouter_model() -> str:
-    """Select an OpenRouter model from the newest available, or enter a custom ID."""
     models = _fetch_openrouter_models()
 
     choices = [questionary.Choice(name, value=mid) for name, mid in models[:5]]
@@ -184,7 +169,6 @@ def select_openrouter_model() -> str:
 
 
 def _prompt_custom_model_id() -> str:
-    """Prompt user to type a custom model ID."""
     return questionary.text(
         "Enter model ID:",
         validate=lambda x: len(x.strip()) > 0 or "Please enter a model ID.",
@@ -192,7 +176,6 @@ def _prompt_custom_model_id() -> str:
 
 
 def _select_model(provider: str, mode: str) -> str:
-    """Select a model for the given provider and mode (quick/deep)."""
     if provider.lower() == "openrouter":
         return select_openrouter_model()
 
@@ -232,16 +215,13 @@ def _select_model(provider: str, mode: str) -> str:
 
 
 def select_shallow_thinking_agent(provider) -> str:
-    """Select shallow thinking llm engine using an interactive selection."""
     return _select_model(provider, "quick")
 
 
 def select_deep_thinking_agent(provider) -> str:
-    """Select deep thinking llm engine using an interactive selection."""
     return _select_model(provider, "deep")
 
 def select_llm_provider() -> tuple[str, str | None]:
-    """Select the LLM provider and its API endpoint."""
     PROVIDERS = [
         ("OpenAI", "openai", "https://api.openai.com/v1"),
         ("Google", "google", None),
@@ -293,7 +273,6 @@ def select_llm_provider() -> tuple[str, str | None]:
 
 
 def ask_openai_reasoning_effort() -> str:
-    """Ask for OpenAI reasoning effort level."""
     choices = [
         questionary.Choice("Medium (Default)", "medium"),
         questionary.Choice("High (More thorough)", "high"),
@@ -311,10 +290,6 @@ def ask_openai_reasoning_effort() -> str:
 
 
 def ask_anthropic_effort() -> str | None:
-    """Ask for Anthropic effort level.
-
-    Controls token usage and response thoroughness on Claude 4.5+ and 4.6 models.
-    """
     return questionary.select(
         "Select Effort Level:",
         choices=[
@@ -331,11 +306,6 @@ def ask_anthropic_effort() -> str | None:
 
 
 def ask_gemini_thinking_config() -> str | None:
-    """Ask for Gemini thinking configuration.
-
-    Returns thinking_level: "high" or "minimal".
-    Client maps to appropriate API param based on model series.
-    """
     return questionary.select(
         "Select Thinking Mode:",
         choices=[
@@ -351,7 +321,6 @@ def ask_gemini_thinking_config() -> str | None:
 
 
 def ask_output_language() -> str:
-    """Ask for report output language."""
     choice = questionary.select(
         "Select Output Language:",
         choices=[

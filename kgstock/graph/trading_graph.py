@@ -92,16 +92,6 @@ _RESILIENCE_KWARGS = frozenset({
 
 
 def _normalize_yfinance_ticker(ticker: str) -> str:
-    """Return the Yahoo Finance symbol for a ticker used by the graph.
-
-    A-stock decisions are stored with their six-digit code (for example
-    ``600519``), while Yahoo Finance requires an exchange suffix for mainland
-    China listings (``600519.SS``).  Without the suffix ``Ticker.history``
-    usually returns an empty frame, so deferred memory outcomes remain pending
-    indefinitely.  Common A-share prefixes/suffixes are normalized as well;
-    non-A-share symbols remain unchanged so the graph remains usable for other
-    markets too.
-    """
     symbol = str(ticker).strip().upper()
 
     if (
@@ -140,14 +130,6 @@ def _normalize_yfinance_ticker(ticker: str) -> str:
 
 
 def _is_unsupported_by_yfinance(symbol: str) -> bool:
-    """True for codes Yahoo Finance has no coverage for at all.
-
-    Beijing Stock Exchange listings (920xxx current, 43x/83x/87x legacy) are
-    absent from Yahoo under every suffix — verified 2026-07-31: ``920002``,
-    ``920002.BJ``, ``920002.SS`` and ``920002.SZ`` all return an empty frame.
-    Retrying them every run only burns a request and leaves the memory entry
-    pending forever with no stated reason, so short-circuit and say why once.
-    """
     return (
         len(symbol) == 6
         and symbol.isdigit()
@@ -156,14 +138,6 @@ def _is_unsupported_by_yfinance(symbol: str) -> bool:
 
 
 def merge_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """用户传入的 config 是**覆盖项**，不是完整配置：缺的键一律取 DEFAULT_CONFIG。
-
-    README 快速开始的示例只给 4 个键（llm_provider / 两个模型 / output_language）。
-    此前这里是 ``config or DEFAULT_CONFIG`` —— 整体替换、不合并，紧接着
-    ``os.makedirs(config["data_cache_dir"])`` 就 KeyError，照 README 粘贴即崩。
-    dataflows 层的 set_config() 本来就是合并语义，这里与之对齐。
-    浅合并：嵌套字典（如 role_llms）按用户给的整份为准。
-    """
     merged = DEFAULT_CONFIG.copy()
     if config:
         merged.update(config)
@@ -171,7 +145,6 @@ def merge_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 class KGStockGraph:
-    """Main class that orchestrates the trading agents framework."""
 
     def __init__(
         self,
@@ -180,14 +153,6 @@ class KGStockGraph:
         config: Dict[str, Any] = None,
         callbacks: Optional[List] = None,
     ):
-        """Initialize the trading agents graph and components.
-
-        Args:
-            selected_analysts: List of analyst types to include
-            debug: Whether to run in debug mode
-            config: Configuration dictionary. If None, uses default config
-            callbacks: Optional list of callback handlers (e.g., for tracking LLM/tool stats)
-        """
         self.debug = debug
         self.config = merge_config(config)
         self.callbacks = callbacks or []
@@ -235,8 +200,6 @@ class KGStockGraph:
             )
 
         def _make_client(override_on, sdk_model_key, fallback_model_key):
-            """Build a subscription-backed client when overridden, else the normal
-            llm_provider client. Fallback rejoins the paid provider on quota/failure."""
             if override_on:
                 _fb_norm = str(_fb_provider or "").strip().lower()
                 _main_norm = str(self.config["llm_provider"] or "").strip().lower()
@@ -313,14 +276,6 @@ class KGStockGraph:
         subscription_on: bool,
         selected_analysts=None,
     ) -> Dict[str, Any]:
-        """按 `config["role_llms"]` 给单个角色单独建 LLM。
-
-        默认是空表 —— 不配任何角色时行为与以前完全一致（全部走 quick/deep 两档）。
-        配了才有意义：让多空辩手用不同厂商的模型，避免同源模型互相不反驳。
-
-        相同 (provider, model, endpoint) 的角色复用同一个实例，不会因为写了 7 个
-        分析师角色就建 7 条连接。
-        """
         specs = self.config.get("role_llms") or {}
         if not specs:
             return {}
@@ -424,26 +379,6 @@ class KGStockGraph:
         return resolved
 
     def _resilience_kwargs(self, target_provider: Any) -> Dict[str, Any]:
-        """超时与重试参数 —— 按**目标 provider** 算，而不是按 `llm_provider`。
-
-        这份 kwargs 有三个消费方（主客户端 / 订阅降级 fallback_spec / role_llms），
-        每一个都可能指向**不同的** provider，所以判据必须跟着目标走，不能当成
-        共享字典的一个属性（v0.5.19：三个调用点各自调本方法）。
-
-        · `timeout` —— **所有 provider 都给**。这不是 OpenAI 专属问题：
-          langchain 的三个封装层（ChatOpenAI / ChatAnthropic / AzureChatOpenAI）
-          在用户没给超时时都把 `None` **显式**传给底层 SDK，而 httpx 收到显式
-          `None` 的语义是"不设超时"，不是"用 SDK 默认值"。实测构造出来的对象：
-              不给 timeout → client.timeout=None（无限等）
-              给 timeout=150 → client.timeout=150.0
-          所以"另几家 SDK 本来就有 600 秒读超时"是假的 —— 那是**裸 SDK**
-          的常量，本项目一次都没走过裸 SDK。不给超时 = 给它们重开 #100 那个
-          "进程活着、零输出、永不返回"的洞。
-        · `max_retries=0` + `app_retries` / `app_retry_delay` —— **只给走
-          OpenAIClient 的 provider**。应用层退避重试只在 NormalizedChatOpenAI 里
-          实现；给别家注入 `max_retries=0` 等于静默关掉它们 SDK 自带的重试，
-          而 `app_retries` 它们根本不读。
-        """
         provider = str(target_provider or "").strip().lower()
         kwargs: Dict[str, Any] = {}
 
@@ -459,7 +394,6 @@ class KGStockGraph:
         return kwargs
 
     def _get_provider_kwargs(self) -> Dict[str, Any]:
-        """Get provider-specific kwargs for LLM client creation."""
         kwargs = {}
         provider = self.config.get("llm_provider", "").strip().lower()
 
@@ -487,7 +421,6 @@ class KGStockGraph:
         return kwargs
 
     def _create_tool_nodes(self) -> Dict[str, ToolNode]:
-        """Create tool nodes for different data sources using abstract methods."""
         return {
             "market": ToolNode(
                 [
@@ -569,12 +502,6 @@ class KGStockGraph:
     def _fetch_returns(
         self, ticker: str, trade_date: str, holding_days: int = 5
     ) -> Tuple[Optional[float], Optional[float], Optional[int]]:
-        """Fetch raw and alpha return for ticker over holding_days from trade_date.
-
-        Returns (raw_return, alpha_return, actual_holding_days) or
-        (None, None, None) if price data is unavailable (too recent, delisted,
-        or network error).
-        """
         try:
             start = datetime.strptime(trade_date, "%Y-%m-%d")
             end = start + timedelta(days=holding_days + 7)
@@ -605,15 +532,6 @@ class KGStockGraph:
             return None, None, None
 
     def _resolve_pending_entries(self, ticker: str) -> None:
-        """Resolve pending log entries for ticker at the start of a new run.
-
-        Fetches returns for each same-ticker pending entry, generates reflections,
-        then writes all updates in a single atomic batch write to avoid redundant I/O.
-        Skips entries whose price data is not yet available (too recent or delisted).
-
-        Trade-off: only same-ticker entries are resolved per run.  Entries for
-        other tickers accumulate until that ticker is run again.
-        """
         pending = [e for e in self.memory_log.get_pending_entries() if e["ticker"] == ticker]
         if not pending:
             return
@@ -641,12 +559,6 @@ class KGStockGraph:
             self.memory_log.batch_update_with_outcomes(updates)
 
     def propagate(self, company_name, trade_date):
-        """Run the trading agents graph for a company on a specific date.
-
-        When ``checkpoint_enabled`` is set in config, the graph is recompiled
-        with a per-ticker SqliteSaver so a crashed run can resume from the last
-        successful node on a subsequent invocation with the same ticker+date.
-        """
         return self._run_graph(company_name, trade_date)
 
     def prepare_graph_run(
@@ -655,12 +567,6 @@ class KGStockGraph:
         trade_date,
         callbacks: Optional[List] = None,
     ) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any], Optional[int]]:
-        """Prepare graph input/args for a fresh or resumed run.
-
-        Returns ``(initial_state, args, checkpoint_step)``. When a checkpoint
-        already exists, ``initial_state`` is ``None`` so LangGraph resumes the
-        existing thread instead of replaying completed nodes.
-        """
         validate_analysis_ticker(company_name)
 
         self.ticker = company_name
@@ -710,7 +616,6 @@ class KGStockGraph:
         return init_agent_state, args, resume_step
 
     def finalize_graph_run(self, company_name, trade_date, final_state):
-        """Persist a completed run and clear its checkpoint."""
         attach_missing_data_snapshot(final_state, company_name, str(trade_date))
         self.curr_state = final_state
 
@@ -735,14 +640,12 @@ class KGStockGraph:
         return self.process_signal(final_state["final_trade_decision"])
 
     def close_graph_run(self) -> None:
-        """Close the active checkpointer context, if any."""
         if self._checkpointer_ctx is not None:
             self._checkpointer_ctx.__exit__(None, None, None)
             self._checkpointer_ctx = None
             self.graph = self.workflow.compile()
 
     def _run_graph(self, company_name, trade_date):
-        """Execute the graph and write the resulting state to disk and memory log."""
         init_agent_state, args, _ = self.prepare_graph_run(company_name, trade_date)
 
         try:
@@ -764,11 +667,6 @@ class KGStockGraph:
             self.close_graph_run()
 
     def _log_state(self, trade_date, final_state):
-        """Log the final state to a JSON file.
-
-        半程运行时 PM/辩论/交易员的键根本不存在（LangGraph 状态只含被写过的键），
-        全部取值走 .get——报告仍照常落盘，缺的章节是空串。
-        """
         debate = final_state.get("investment_debate_state") or {}
         risk = final_state.get("risk_debate_state") or {}
         self.log_states_dict[str(trade_date)] = {
@@ -814,5 +712,4 @@ class KGStockGraph:
             json.dump(self.log_states_dict[str(trade_date)], f, indent=4)
 
     def process_signal(self, full_signal):
-        """Process a signal to extract the core decision."""
         return self.signal_processor.process_signal(full_signal)

@@ -13,7 +13,6 @@ from kgstock.dataflows.config import get_config
 
 
 def create_lockup_watcher(llm):
-    """A-stock lockup expiry and insider reduction watcher."""
 
     def lockup_watcher_node(state):
         current_date = state["trade_date"]

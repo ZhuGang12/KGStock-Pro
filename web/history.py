@@ -1,4 +1,3 @@
-"""Manage completed and incomplete analysis history."""
 
 from __future__ import annotations
 
@@ -25,17 +24,10 @@ def _results_dir() -> Path:
 
 
 def get_history() -> list[dict[str, str]]:
-    """Scan saved analysis logs and return a sorted list (newest first).
-
-    Each entry: {"ticker": "300750", "date": "2026-05-12", "path": "/abs/path/...json"}
-    """
     root = _results_dir()
     if not root.exists():
         return []
 
-    # 共用 ~/.kgstock/logs 根的多个程序各写各的 Strategy_logs 子目录，同一 ticker+date
-    # 可能落两份文件；下游（_completed_keys、侧栏按钮 key）都按 ticker+date 唯一来假定，
-    # 重复会让 st.button 撞 key（StreamlitDuplicateElementKey）。只保留 mtime 最新的一份。
     best: dict[tuple[str, str], tuple[float, dict[str, str]]] = {}
     for log_file in root.rglob("full_states_log_*.json"):
         match = re.search(r"full_states_log_(\d{4}-\d{2}-\d{2})\.json$", log_file.name)
@@ -96,13 +88,6 @@ def _load_incomplete_index() -> list[dict[str, Any]]:
 
 
 def _save_incomplete_index(entries: list[dict[str, Any]]) -> None:
-    """原子写 incomplete_tasks.json，兼容 Windows 文件占用。
-
-    目标文件可能被其他进程短暂占用（如多实例 Web UI、杀毒软件扫描），
-    此时 ``tmp.replace`` 在 Windows 上会抛 ``PermissionError``。
-    先重试几次等待锁释放，仍失败则降级为直接覆写——读取端
-    （``_load_incomplete_index``）已容错损坏 JSON，索引写不进去不致命。
-    """
     parent = _INCOMPLETE_TASKS_FILE.parent
     parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(entries, ensure_ascii=False, indent=2)
@@ -157,11 +142,6 @@ def record_incomplete_task(
     completed_stages: list[str] | None = None,
     modules: dict[str, Any] | None = None,
 ) -> None:
-    """Upsert a resumable task entry.
-
-    modules 非 None 时随条目持久化模块选择——续跑必须沿用断点当时的拓扑，
-    而不是恢复界面上可能已经改过的勾选。None 不写键，旧记录形状不变。
-    """
     ticker = ticker.strip().upper()
     trade_date = trade_date.strip()
     if not ticker or not trade_date:
@@ -191,7 +171,6 @@ def record_incomplete_task(
 
 
 def clear_incomplete_task(ticker: str, trade_date: str) -> None:
-    """Remove an incomplete task once it completes successfully."""
     ticker = ticker.strip().upper()
     trade_date = trade_date.strip()
     with _INCOMPLETE_TASKS_LOCK:
@@ -205,7 +184,6 @@ def clear_incomplete_task(ticker: str, trade_date: str) -> None:
 
 
 def get_incomplete_history() -> list[dict[str, Any]]:
-    """Return unfinished tasks that can be resumed from their checkpoint."""
     completed = _completed_keys()
     active_entries: list[dict[str, Any]] = []
 
@@ -227,21 +205,11 @@ def get_incomplete_history() -> list[dict[str, Any]]:
 
 
 def load_analysis(path: str) -> dict[str, Any]:
-    """Load a saved analysis JSON file."""
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
 def extract_signal(state: dict[str, Any]) -> str:
-    """Extract the 5-tier rating from a final state dict for history reload.
-
-    Delegates to the shared ``parse_rating`` heuristic so the history-reload
-    display matches the live signal (``KGStockGraph.process_signal``) and
-    understands Chinese free-text decisions — not just English keywords. The
-    old English-only ``BUY/SELL/HOLD`` scan silently returned Hold/N/A for
-    every Chinese-output run (issues #78 / #80). ``final_trade_decision`` is
-    checked first so the reload matches the authoritative live signal.
-    """
     import re
 
     from kgstock.agents.utils.rating import parse_rating

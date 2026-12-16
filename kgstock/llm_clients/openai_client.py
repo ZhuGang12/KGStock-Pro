@@ -22,12 +22,6 @@ _RETRY_STATUS_CODES = frozenset({408, 409})
 
 
 def _is_retryable(exc: Exception) -> bool:
-    """这个异常是不是 SDK 原本会重试的那一类。
-
-    阴性侧同样要紧：400 / 401 / 404 这些重试也没用的错误必须**第一次就抛**，
-    否则用户要干等三轮退避才看到"你的 key 不对"。所以这里不能图省事直接捕
-    `APIStatusError` —— 那会把鉴权错误也一起重试掉。
-    """
     if isinstance(exc, (APIConnectionError, InternalServerError, RateLimitError)):
         return True
     if isinstance(exc, APIStatusError):
@@ -36,19 +30,6 @@ def _is_retryable(exc: Exception) -> bool:
 
 
 class NormalizedChatOpenAI(ChatOpenAI):
-    """ChatOpenAI with normalized content output.
-
-    The Responses API returns content as a list of typed blocks
-    (reasoning, text, etc.). ``invoke`` normalizes to string for
-    consistent downstream handling. ``with_structured_output`` defaults
-    to function-calling so the Responses-API parse path is avoided
-    (langchain-openai's parse path emits noisy
-    PydanticSerializationUnexpectedValue warnings per call without
-    affecting correctness).
-
-    Provider-specific quirks (e.g. DeepSeek's thinking mode) live in
-    purpose-built subclasses below so this base class stays small.
-    """
 
     app_retries: int = 0
     app_retry_delay: float = 5.0
@@ -75,7 +56,7 @@ class NormalizedChatOpenAI(ChatOpenAI):
                         type(exc).__name__, delay, attempt + 1, attempts,
                     )
                 time.sleep(delay)
-        raise RuntimeError(  # pragma: no cover - 防御性，正常不可达
+        raise RuntimeError(
             f"LLM 重试循环未执行：app_retries={self.app_retries!r}"
         )
 
@@ -99,15 +80,6 @@ class NormalizedChatOpenAI(ChatOpenAI):
 
 
 def _input_to_messages(input_: Any) -> list:
-    """Normalise a langchain LLM input to a list of message objects.
-
-    Accepts a list of messages, a ``ChatPromptValue`` (from a
-    ChatPromptTemplate), or anything else (treated as no messages).
-    Used by providers that need to walk the outgoing message history;
-    in particular DeepSeek thinking-mode propagation must work for
-    both bare-list invocations and ChatPromptTemplate-driven ones, so
-    treating only ``list`` here would silently skip half the call sites.
-    """
     if isinstance(input_, list):
         return input_
     if hasattr(input_, "to_messages"):
@@ -116,20 +88,6 @@ def _input_to_messages(input_: Any) -> list:
 
 
 class DeepSeekChatOpenAI(NormalizedChatOpenAI):
-    """DeepSeek-specific overrides on top of the OpenAI-compatible client.
-
-    Two quirks that don't apply to other OpenAI-compatible providers:
-
-    1. **Thinking-mode round-trip.** When DeepSeek's thinking models return
-       a response with ``reasoning_content``, that field must be echoed
-       back as part of the assistant message on the next turn or the API
-       fails with HTTP 400. ``_create_chat_result`` captures the field on
-       receive and ``_get_request_payload`` re-attaches it on send.
-
-    2. **DeepSeek reasoning models reject ``tool_choice``.** Their schema is
-       still bound as a tool, while the capability-aware base class suppresses
-       only the incompatible request parameter.
-    """
 
     def _get_request_payload(self, input_, *, stop=None, **kwargs):
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
@@ -175,12 +133,6 @@ class DeepSeekChatOpenAI(NormalizedChatOpenAI):
         return gen_chunk
 
 class MinimaxChatOpenAI(NormalizedChatOpenAI):
-    """MiniMax M2.x adapter.
-
-    M2.x embeds reasoning in ``<think>`` blocks by default.  The provider's
-    ``reasoning_split`` request flag keeps that internal trace out of the
-    user-facing content that downstream agents store and render.
-    """
 
     def _get_request_payload(self, input_, *, stop=None, **kwargs):
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
@@ -208,13 +160,6 @@ _PROVIDER_CONFIG = {
 
 
 class OpenAIClient(BaseLLMClient):
-    """Client for OpenAI, Ollama, OpenRouter, and xAI providers.
-
-    For native OpenAI models, uses the Responses API (/v1/responses) which
-    supports reasoning_effort with function tools across all model families
-    (GPT-4.1, GPT-5). Third-party compatible providers (xAI, OpenRouter,
-    Ollama) use standard Chat Completions.
-    """
 
     def __init__(
         self,
@@ -227,7 +172,6 @@ class OpenAIClient(BaseLLMClient):
         self.provider = provider.lower()
 
     def get_llm(self) -> Any:
-        """Return configured ChatOpenAI instance."""
         self.warn_if_unknown_model()
         llm_kwargs = {"model": self.model}
 
@@ -301,5 +245,4 @@ class OpenAIClient(BaseLLMClient):
         return chat_cls(**llm_kwargs)
 
     def validate_model(self) -> bool:
-        """Validate model for the provider."""
         return validate_model(self.provider, self.model)

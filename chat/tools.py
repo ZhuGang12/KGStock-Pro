@@ -1,12 +1,4 @@
 # -*- coding: utf-8 -*-
-"""KGStock-Pro 对话筛选工具集（LangChain @tool，返回给 LLM 的 markdown 字符串）。
-
-设计约束（planning.md 第 3/4 条）：
-- screen_market 做全市场初筛，**全量命中存会话结果集**，回复只展示前 80 行；
-- refine_current 在「当前结果集」上继续筛选/排序，实现追问式层层收窄；
-- 字段名走中文别名映射（用户说「下次解压日期」，模型可能原话传进来）；
-- 数据源异常返回告警字符串而非抛栈，让模型能向用户解释。
-"""
 from __future__ import annotations
 
 import json
@@ -22,13 +14,16 @@ from chat.file_tools import edit_file, list_files, read_file, search_files, writ
 from chat.session import get_current_session
 from kgstock import win_prediction as _win_core
 from kgstock.dataflows import a_stock, interface
+from kgstock.dataflows import screen as _screen
 
 _BASE_FRAME_CACHE: dict = {}
 
 COLUMN_HELP = (
     "可用字段: code,name,price,pct_chg,pe_ttm,pb,mcap_yi(总市值亿),float_mcap_yi,"
     "industry,nature(企业性质·近似口径),"
-    "lockup_date(下次解禁日),lift_cap_yi(解禁市值亿),lockup_type"
+    "lockup_date(下次解禁日),lift_cap_yi(解禁市值亿),lockup_type,"
+    "close(基准日收盘),ma5,ma10,ma20,zt_dates(10日内涨停日),zt_times(涨停次数),"
+    "zt_pcts,last_date(基准日)"
 )
 
 _FIELD_ALIASES = {
@@ -39,11 +34,15 @@ _FIELD_ALIASES = {
     "性质": "nature", "企业性质": "nature",
     "解禁日期": "lockup_date", "下次解禁日": "lockup_date", "解禁市值": "lift_cap_yi",
     "代码": "code", "名称": "name",
+    "5日线": "ma5", "5日均线": "ma5", "10日线": "ma10", "10日均线": "ma10",
+    "20日线": "ma20", "20日均线": "ma20", "均线": "ma5",
+    "涨停日": "zt_dates", "涨停日期": "zt_dates", "涨停次数": "zt_times",
+    "收盘": "close", "收盘价": "close",
 }
 
 _NUMERIC_FIELDS = {
     "price", "pct_chg", "pe_ttm", "pb", "mcap_yi", "float_mcap_yi",
-    "lift_cap_yi",
+    "lift_cap_yi", "close", "ma5", "ma10", "ma20", "zt_times",
 }
 _DATE_FIELDS = {"lockup_date"}
 _BOOL_FIELDS: set[str] = set()
@@ -62,11 +61,6 @@ def _canon_field(field) -> str:
 
 
 def _load_market_frame() -> pd.DataFrame:
-    """快照 + 企业性质 + 解禁合并基表（当日进程内缓存）。
-
-    数据层的 err 契约必须消费：残缺/失败的表记进 notices，screen/refine/enrich 会把
-    「[基础表提示]」拼进返回文本，绝不让残缺表披着全表外衣进筛选。
-    """
     today = str(a_stock._market_today())[:10]
     if _BASE_FRAME_CACHE.get("date") == today:
         return _BASE_FRAME_CACHE["frame"]
@@ -75,7 +69,7 @@ def _load_market_frame() -> pd.DataFrame:
     frame = a_stock.get_market_snapshot().copy()
     try:
         nature_map = a_stock.get_enterprise_nature_map()
-    except Exception as exc:  # noqa: BLE001 性质表挂了不拖垮整表，标注未知即可
+    except Exception as exc:
         nature_map = {}
         notices.append(f"企业性质表拉取失败({exc})，nature 列本次为「未知」")
     frame["nature"] = frame["code"].map(nature_map).fillna("未知")
@@ -99,7 +93,7 @@ def _load_market_frame() -> pd.DataFrame:
             )
             frame["lockup_date"] = frame["lockup_date"].fillna("")
             frame["lockup_type"] = frame["lockup_type"].fillna("")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         notices.append(f"限售解禁表拉取失败({exc})，解禁相关列本次为空")
 
     _BASE_FRAME_CACHE["date"] = today
@@ -188,7 +182,7 @@ def _render(df: pd.DataFrame, title: str) -> str:
             elif isinstance(v, float):
                 cells.append(f"{v:g}")
             else:
-                cells.append(str(v))
+                cells.append(str(v).replace("|", "\\|"))
         lines.append("| " + " | ".join(cells) + " |")
     note = f"{title}\n共 {total} 家，显示前 {len(shown)} 家。完整结果已存入会话，可用 refine_current 继续筛选或重新排序。" if total > len(shown) else title
     return "\n".join([note] + lines)
@@ -220,7 +214,7 @@ def screen_market(
         return f"无法筛选: {err}"
     try:
         frame = _load_market_frame()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return (
             f"[数据源提示] 全市场基础表拉取失败: {exc}。当日首次拉取约需数分钟，"
             "请稍后重试或改用单票工具 get_stock_detail。"
@@ -285,7 +279,7 @@ def enrich_current(
         return "fields_json 必须是非空字段数组。"
     try:
         frame = _load_market_frame()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return f"[数据源提示] 基础表拉取失败: {exc}"
     df = session.df.drop(columns=[c for c in [_canon_field(f) for f in wanted] if c in session.df.columns])
     add_cols = ["code"]
@@ -298,6 +292,44 @@ def enrich_current(
     df = df.merge(frame[add_cols], on="code", how="left")
     session.set_result(df, f"enrich_current fields={fields_json}")
     return _notice_line() + _render(df, f"已补充字段 {[_canon_field(f) for f in wanted]}，共 {len(df)} 家。")
+
+
+@tool
+def screen_technical(
+    window: Annotated[int, "回溯窗口＝最近 N 个交易日（含基准日），多头排列与涨停都按此窗口；缺省 10"] = 10,
+    ma_windows: Annotated[str, "多头排列均线窗口，逗号分隔，如 '5,10,20'（短→长严格递减）；缺省 5,10,20"] = "5,10,20",
+    end_date: Annotated[str, "基准日 YYYY-MM-DD，空=今天"] = "",
+) -> str:
+    """全市场技术面筛选：均线多头排列且最近 window 个交易日内有过涨停的全部 A 股；全量命中存会话结果集。"""
+    try:
+        wins = tuple(int(x.strip()) for x in str(ma_windows or "5,10,20").split(",") if x.strip())
+        if len(wins) < 2 or any(w <= 0 for w in wins):
+            return "ma_windows 至少两个正整数窗口，如 '5,10,20'。"
+        n = int(window)
+        if n <= 0:
+            return "window 必须为正整数。"
+        res = _screen.screen_ma_bull_with_limit_up(
+            window=n, end_date=str(end_date or "")[:10] or None, ma_windows=wins
+        )
+    except Exception as exc:
+        return f"[数据源提示] 全市场技术面筛选失败: {exc}。东财/新浪数据源可能临时不可用，请稍后重试。"
+
+    frame = res["frame"]
+    session = get_current_session()
+    if session is not None:
+        session.set_result(frame, f"screen_technical window={n} ma={wins} end={end_date}")
+    ma_cols = ">".join(f"ma{w}" for w in wins)
+    pool_line = "、".join(f"{d[4:6]}/{d[6:]}={c}" for d, c in res["pool_counts"].items())
+    head = (
+        f"全市场技术面筛选：共 {len(frame)} 家命中（MA {ma_cols}，最近 {n} 个交易日内有涨停）。\n"
+        f"基准日 {res['base_date']}；全市场快照 {res['snapshot_rows']} 只；"
+        f"涨停池各日 {pool_line}；候选 {res['candidates']} 只，日K成功 {res['analyzed']} 只，失败 {res['failed']} 只。\n"
+        + "".join(f"- {note}\n" for note in res["notes"])
+        + f"交易日窗口：{','.join(res['days'])}。\n"
+    )
+    if frame.empty:
+        return head + "没有股票满足当前条件。"
+    return head + _render(frame, f"命中 {len(frame)} 家（完整结果已存入会话）。")
 
 
 @tool
@@ -319,7 +351,7 @@ def get_stock_detail(
         args = [ticker] + ([ref] if ref else [])
     try:
         return str(interface.route_to_vendor(method, *args))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return f"[工具错误] {method}({ticker}) 失败: {exc}"
 
 
@@ -330,7 +362,7 @@ def save_report(
         str, "文件名标题（不含扩展名），如「民营企业筛选报告」；留空默认 report"
     ] = "",
 ) -> str:
-    """把报告/对话内容保存为 .md 文件到 report\\ 目录。
+    """把报告/对话内容保存为 .md 文件到 report\ 目录。
 
     仅在用户明确要求「自动保存 / 存成文件 / 导出」时调用；保存成功后把返回的文件路径如实告知用户。
 
@@ -338,7 +370,7 @@ def save_report(
     """
     try:
         path = save_markdown(content, title=(title or "report"))
-    except Exception as exc:  # noqa: BLE001 落盘失败回告警字符串，让模型能向用户解释
+    except Exception as exc:
         return f"[工具错误] 保存失败: {exc}"
     if is_remote_turn():
         return "报告已生成，将作为附件发送。"
@@ -382,8 +414,8 @@ def get_win_prediction(
     """
     try:
         return _win_core.win_prediction(ticker)
-    except Exception as exc:  # noqa: BLE001 数据源异常回告警字符串，让模型能向用户解释
+    except Exception as exc:
         return f"[工具错误] get_win_prediction({ticker}) 失败: {exc}"
 
 
-TOOLS = [screen_market, refine_current, enrich_current, get_stock_detail, reset_screening, save_report, list_files, search_files, read_file, write_file, edit_file, get_win_prediction, run_analysts, ask_user]
+TOOLS = [screen_market, screen_technical, refine_current, enrich_current, get_stock_detail, reset_screening, save_report, list_files, search_files, read_file, write_file, edit_file, get_win_prediction, run_analysts, ask_user]

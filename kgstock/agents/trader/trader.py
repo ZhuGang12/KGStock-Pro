@@ -1,4 +1,3 @@
-"""Trader: turns the Research Manager's investment plan into a concrete transaction proposal."""
 
 from __future__ import annotations
 

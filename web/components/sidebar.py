@@ -1,4 +1,3 @@
-"""Sidebar: stock input, LLM config, and history list."""
 
 from __future__ import annotations
 
@@ -38,12 +37,6 @@ _DEBATE_LABELS: list[tuple[str, str]] = [
 
 
 def modules_from_checks(checks: dict) -> tuple[dict, str | None]:
-    """把 9 个 checkbox（7 分析师 + 2 辩论决策）的原始勾选值翻成归一化模块选择 + 错误文案。
-
-    纯函数、不碰 st widget——联动禁用是渲染层的事，这里的强制纠正保证任何调用方
-    （含直接塞 session_state 的）都越不过「风控依赖多空」「第二组需第一组全勾」。
-    返回 (10 键字典, None)；仅「一个分析师都没勾」时给错误文案（按钮禁用由界面处理）。
-    """
     corrected = {k: bool(v) for k, v in checks.items()}
 
     analysts_all = all(corrected.get(name, True) for name in ANALYST_MODULES)
@@ -62,7 +55,6 @@ def modules_from_checks(checks: dict) -> tuple[dict, str | None]:
 
 
 def collect_checks_from_session() -> dict:
-    """从 session_state 收集当前勾选原语（widget 未渲染过时按默认全勾处理）。"""
     return {
         name: bool(st.session_state.get(f"mod_{name}", True))
         for name in ANALYST_MODULES + DEBATE_MODULES
@@ -70,8 +62,6 @@ def collect_checks_from_session() -> dict:
 
 
 def _render_module_controls() -> None:
-    """渲染两组模块 checkbox。禁用态下值仍可能为 True（Streamlit 语义），
-    正确性由 modules_from_checks 的强制纠正兜底，置灰原因用 caption 说明。"""
     st.markdown("#### 分析模块")
     for name, label in _MODULE_LABELS:
         st.checkbox(label, value=True, key=f"mod_{name}")
@@ -87,18 +77,11 @@ def _render_module_controls() -> None:
     if not all_analysts:
         st.caption("辩论决策需勾选全部 7 个分析模块后才可勾选。")
 
-# analy 单模型化：独立配置 ~/.kgstock/llm_config.json 弃用，侧栏 LLM 段复用 chat.config.render_llm_config
-# （单模型、读写 chat 的 ~/.kgstock-chat/llm_config.json，与 chat/feishu 共享）；映射见 build_analy_model_config。
 
 _CUSTOM_MODEL_SENTINEL = "custom"
 
 
 def _resolve_model_value(value: str, text_key: str, label: str) -> str:
-    """把下拉选中的模型值翻成真正要发给 API 的模型 ID。
-
-    选中哨兵项时渲染一个文本输入框、用它填的 ID——补上 CLI 已有的那一步。
-    analy 单模型化后侧栏复用 chat.config.render_llm_config，自定义 ID 经 custom_chat_model 键保存记住。
-    """
     if value != _CUSTOM_MODEL_SENTINEL:
         return value
     return st.text_input(
@@ -109,21 +92,6 @@ def _resolve_model_value(value: str, text_key: str, label: str) -> str:
 
 
 def validate_model_selection(config: dict | None = None) -> str | None:
-    """拦住「模型 ID 没填」，别让它变成服务端的一句 400。
-
-    模型配置在折叠面板里，选成「Custom model ID」却没填输入框时用户看不到任何提示，
-    请求会带着 'custom' 或空串打出去，报回来的是「你传了 custom」「你传了 .」这种与
-    界面完全对不上号的错误。
-
-    **必须同时挂在唯一的消费点**（web/app.py 拿到 start_analysis 之后、真正起线程之前）：
-    `start_analysis` 有 4 个生产者——侧栏「开始分析」、侧栏「未完成任务」续跑、
-    报告页「重新分析」、错误页「继续未完成任务」（历史记录只把它清空）——只在按钮里守一个，其余三条路径照样
-    把空模型发出去（实测踩过：深模型选「Custom model ID」且留空，走续跑路径，
-    收到 `but you passed .`）。
-
-    `config` 传入**真正要发出去的配置**时校验的就是最终值（quick_think_llm＝单模型）；
-    不传则读 chat llm_config.json 顶层 chat_model，供侧栏按钮做即时反馈。
-    """
     if config is not None:
         model = str(config.get("quick_think_llm") or "").strip()
     else:
@@ -138,9 +106,6 @@ def validate_model_selection(config: dict | None = None) -> str | None:
 
 
 def build_analy_model_config(cfg: dict) -> dict:
-    """chat llm_config.json 顶层 → analy 图模型配置片段：单模型同喂 quick/deep（full_runner 先例），
-    backend_url 侧栏优先、否则 .env BACKEND_URL。纯函数、可直测；不含订阅 override。
-    无文件 api_key 特性（key 只走 .env），图内核零改动。"""
     model = str(cfg.get("chat_model") or "").strip()
     out = {
         "llm_provider": cfg.get("llm_provider", "minimax"),
@@ -172,11 +137,6 @@ _PROVIDER_KEYS = [key for _, key in _PROVIDERS]
 
 
 def _resolve_user_input(raw: str) -> tuple[str, str | None]:
-    """Resolve raw user input to (ticker_code, error_msg).
-
-    Accepts 6-digit codes or Chinese stock names (e.g. '宝光股份').
-    Returns (code, None) on success or ("", error_msg) on failure.
-    """
     from kgstock.dataflows.a_stock import resolve_ticker
 
     try:
@@ -270,7 +230,6 @@ def _render_analysis_controls(raw_ticker: str, trade_date_value: date) -> None:
 
 
 def render_sidebar() -> None:
-    """Render the sidebar with input controls and history."""
     st.markdown(
         """
         <div style="text-align:center; margin-bottom:1.5rem;">
@@ -310,8 +269,6 @@ def render_sidebar() -> None:
              "用于「按月」或自定义时段分析；留默认即分析当月至今。",
     )
     st.session_state["market_lookback_days"] = max((trade_date - start_date).days, 5)
-    # The picked start date itself goes to the config: the technical analyst's
-    # get_stock_data start_date is enforced in code (no model date arithmetic).
     st.session_state["market_start_date"] = (
         start_date.strftime("%Y-%m-%d") if start_date < trade_date else None
     )
@@ -322,7 +279,6 @@ def render_sidebar() -> None:
     modules_sel, modules_err = modules_from_checks(collect_checks_from_session())
 
     with st.expander("⚙️ 模型配置", expanded=False):
-        # analy 单模型化：复用 chat 单模型控件（延迟 import 避循环）。
         from chat.config import render_llm_config
         render_llm_config()
 

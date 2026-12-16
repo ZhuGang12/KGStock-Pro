@@ -1,11 +1,4 @@
 # -*- coding: utf-8 -*-
-"""KGStock-Pro 对话主窗口（kgstockpro-chat 入口，含 /win 单票价格档预测）：标准 Chat Agent 对话模式。
-
-执行模型：普通指令提交后由后台 worker 线程消费 agent 事件流，页面立即返回；
-fragment 以 run_every 轮询把实时步骤渲染出来、收尾归档。铁律：只有脚本线程碰
-session_state，worker 只读 control、写队列与自写会话文件（单一写者）。
-斜杠命令（chat/commands.py）在脚本线程即时执行，零 LLM 调用。
-"""
 from __future__ import annotations
 
 import hashlib
@@ -17,17 +10,17 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 
-import streamlit as st  # noqa: E402
+import streamlit as st
 
-from chat import commands, input_box, store  # noqa: E402
-from chat.config import (  # noqa: E402
+from chat import commands, input_box, store
+from chat.config import (
     app_brand,
     render_llm_config,
     resolve_context_window,
     validate_chat_model,
 )
-from chat.control import ChatControl  # noqa: E402
-from chat.export import (  # noqa: E402
+from chat.control import ChatControl
+from chat.export import (
     _DISCLAIMER,
     _options_table,
     chat_log_to_markdown,
@@ -35,8 +28,8 @@ from chat.export import (  # noqa: E402
     save_markdown,
     save_pdf,
 )
-from chat.turns import consume_events, event_to_line  # noqa: E402
-from chat.win_prompts import build_win_prompt  # noqa: E402
+from chat.turns import consume_events, event_to_line
+from chat.win_prompts import build_win_prompt
 
 _CSS = """
     <style>
@@ -120,7 +113,6 @@ def _turn_active() -> bool:
 
 
 def _build_llm(cfg: dict):
-    """供应商 → LangChain LLM 的接缝（测试 monkeypatch 此函数即可绕开真实连接）。"""
     from kgstock.llm_clients.factory import create_llm_client
 
     return create_llm_client(
@@ -142,10 +134,6 @@ build_record = store.build_record
 
 
 def _archive_current_session(interrupted: bool = False) -> None:
-    """脚本线程存档（无 worker 活跃时）：/clear、换模型、载入前调用。失败静默。
-
-    model 用 `_session_model`（本轮实际驱动模型），不用 `_last_cfg`——后者在换模型 rerun
-    里已是新模型，会把旧会话标成别家的模型，污染 `/session` 的「该会话由 X 产生」提示。"""
     ss = st.session_state
     agent = ss.get("agent")
     messages = list(ss.get("messages") or [])
@@ -158,15 +146,11 @@ def _archive_current_session(interrupted: bool = False) -> None:
             dict(ss.get("_session_model") or _model_info(ss.get("_last_cfg") or {})), interrupted,
             pending_ask=getattr(agent, "_pending_ask", None),
         ))
-    except Exception:  # noqa: BLE001 存档失败不打断界面操作
+    except Exception:
         pass
 
 
 def _tee_events(events, q: queue.Queue):
-    """事件流旁路进队列：fragment 靠这个实时渲染推理/工具/数据/错误。
-
-    83fdc38 后台化时漏了这层旁路——consume_events 在 worker 线程内把事件全部
-    消化，队列里只剩最后的 done 哨兵，主窗口执行中不再显示任何实时步骤（回归）。"""
     for ev in events or []:
         q.put(ev)
         yield ev
@@ -175,15 +159,9 @@ def _tee_events(events, q: queue.Queue):
 def _run_worker(agent, events_factory, q: queue.Queue, messages_snapshot: list[dict],
                 session_id: str, created_at: str | None, model_info: dict,
                 report_kind: str = "", keep_pending_continue: bool | None = None) -> None:
-    """worker 线程本体（独立函数便于单测）：消费事件 → **先落盘** → 再投 done 哨兵。
-
-    顺序要紧：done 一旦可见，脚本线程的 _finalize_turn 就会动 agent.messages
-    （finalize_interrupted），与这里 serialize_messages 并发会撕裂快照。先存后投，
-    单一写者且无竞态；刚中止的文件可能带孤儿 tool_calls（ruling c），载入后
-    run()/continue_run() 都会先修复，安全。异常收尾一律算 interrupted。"""
     try:
         reply = consume_events(_tee_events(events_factory(), q))
-    except Exception as exc:  # noqa: BLE001 LLM/网络异常：转成回答文本，界面永不崩
+    except Exception as exc:
         reply = {
             "role": "assistant",
             "content": f"[错误] {exc}\n\n请检查侧栏模型连接与 .env 的 API Key。",
@@ -204,19 +182,13 @@ def _run_worker(agent, events_factory, q: queue.Queue, messages_snapshot: list[d
             model_info, carry,
             pending_ask=getattr(agent, "_pending_ask", None),
         ))
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     q.put({"type": "__done__", "reply": reply})
 
 
 def start_turn(agent, events_factory, model_info: dict | None = None,
                report_kind: str = "", keep_pending_continue: bool | None = None) -> None:
-    """起后台 worker：events_factory(control=ChatControl) → 事件流 → consume_events。
-
-    已有回合执行中一律拒绝——同一 agent 被两个循环并发驱动会撕裂 messages（400 毒档）。
-    report_kind="win" 标记本轮为 /win 股价预测报告（落盘/重渲染时报告标题随之改）。
-    keep_pending_continue=True（/full）：起 worker **前**捕获既有 pending_continue 原值
-    下发（保留既有标记、不凭空造 True），成功的 /full 不得抹掉此前中断回合的 /continue 机会。"""
     ss = st.session_state
     if ss.get("turn"):
         return
@@ -242,10 +214,6 @@ def start_turn(agent, events_factory, model_info: dict | None = None,
 
 
 def apply_input_value(value, control) -> bool:
-    """组件回传的 ESC 动作 → ChatControl 置位；返回 True=该值是（或被当作）控制键。
-
-    v2 trigger 单次消费、天然免重放。control=None（无执行中回合）忽略不抛；未知动作
-    同样消费掉，绝不让畸形值把主循环带崩。"""
     if not isinstance(value, dict):
         return False
     action = value.get("action")
@@ -271,7 +239,6 @@ def _format_usage(ev: dict) -> str:
 
 
 def _finalize_turn(reply: dict) -> None:
-    """done 哨兵收尾（脚本线程）：中止回合先修复孤儿/待答，再入列、置续跑标记。"""
     ss = st.session_state
     agent = ss.get("agent")
     if reply.get("interrupted") and agent is not None:
@@ -285,7 +252,6 @@ def _finalize_turn(reply: dict) -> None:
 
 @st.fragment(run_every=0.4)
 def _render_running_fragment() -> None:
-    """轮询 worker 队列渲染实时步骤；done 哨兵到达即收尾重绘。"""
     ss = st.session_state
     turn = ss.get("turn")
     if not turn:
@@ -315,7 +281,6 @@ def _render_running_fragment() -> None:
 
 
 def agent_from_saved(cfg: dict, record: dict):
-    """会话存档 → 可继续对话的 ChatAgent（含结果集恢复，载入后可直接 refine_current）。"""
     from chat.agent import ChatAgent
     from chat.session import ScreeningSession
 
@@ -339,10 +304,6 @@ def agent_from_saved(cfg: dict, record: dict):
 
 
 def dispatch_command(cmd, cfg: dict) -> bool:
-    """执行斜杠命令并渲染即时气泡；返回 True=已处理。零 LLM 调用、不抛异常。
-
-    需要整页重绘的命令置 `_needs_rerun`，由 main() 统一 rerun（本函数内不得 st.rerun，
-    否则单测无法断言收尾状态）。"""
     ss = st.session_state
     name, arg = cmd.name, cmd.arg
 
@@ -474,7 +435,6 @@ def _session_line(i: int, s: dict) -> str:
 
 
 def _load_session_record(sid: str, cfg: dict) -> tuple[bool, str]:
-    """载入指定会话存档：先存档当前会话，再切状态。返回 (是否成功, 给人看的一行提示)。"""
     ss = st.session_state
     _archive_current_session()
     record = store.load_session(sid)
@@ -482,7 +442,7 @@ def _load_session_record(sid: str, cfg: dict) -> tuple[bool, str]:
         return False, "该会话文件读取失败（可能已损坏），已跳过。"
     try:
         agent = agent_from_saved(cfg, record)
-    except Exception as exc:  # noqa: BLE001 存档坏/依赖异常 → 不载入、不动状态
+    except Exception as exc:
         return False, f"载入失败：{str(exc)[:160]}"
     notice = ""
     saved_model = record.get("model") or {}
@@ -580,7 +540,7 @@ def _render_export(arg: str, messages: list[dict]) -> None:
                 path = save_chat_log(messages, title=title)
             else:
                 path = save_pdf(chat_log_to_markdown(messages), title=title)
-        except Exception as exc:  # noqa: BLE001 导出失败/fpdf2·CJK 字体缺失 → 只提示不崩对话
+        except Exception as exc:
             st.caption(f"{'PDF' if arg == 'pdf' else '聊天记录'}导出不可用: {str(exc)[:120]}")
             return
         st.caption(f"✅ 已保存到 `{path}`")
@@ -658,7 +618,7 @@ def _render_step(step: dict) -> None:
         st.markdown(f"⚠️ 工具 `{step.get('name', '')}` 出错: {step.get('text', '')}")
 
 
-def _report_code(report_kind: str, steps: list | None) -> str:  # noqa: ARG001
+def _report_code(report_kind: str, steps: list | None) -> str:
     raw = ""
     for step in steps or []:
         if step.get("kind") == "tool_call" and step.get("name") in ("get_win_prediction", "full_analysis"):
@@ -669,7 +629,7 @@ def _report_code(report_kind: str, steps: list | None) -> str:  # noqa: ARG001
         try:
             if df is not None and len(df) > 0 and "code" in df.columns:
                 raw = str(df["code"].iloc[0]).strip()
-        except Exception:  # noqa: BLE001 结果集形状异常不影响保存，只是文件名少个代码
+        except Exception:
             raw = ""
     if raw.lower() in ("", "none", "nan"):
         return ""
@@ -677,7 +637,7 @@ def _report_code(report_kind: str, steps: list | None) -> str:  # noqa: ARG001
         from kgstock.dataflows.a_stock import resolve_ticker
 
         return resolve_ticker(raw)
-    except Exception:  # noqa: BLE001 解析失败（通达信不可达/多义名）回退原始输入进文件名
+    except Exception:
         return raw
 
 
@@ -697,7 +657,7 @@ def _render_save_buttons(content: str, report_kind: str = "", steps: list | None
         if st.button("📥 保存报告 .md → report\\", key=f"sv_md_{tag}"):
             try:
                 saved[f"md:{tag}"] = str(save_markdown(body, title=title))
-            except Exception as exc:  # noqa: BLE001 落盘失败只提示不崩对话
+            except Exception as exc:
                 st.caption(f"保存 .md 失败: {str(exc)[:120]}")
         if saved.get(f"md:{tag}"):
             st.caption(f"✅ 已保存 `{saved[f'md:{tag}']}`")
@@ -705,18 +665,17 @@ def _render_save_buttons(content: str, report_kind: str = "", steps: list | None
         if st.button("📄 保存报告 .pdf → report\\", key=f"sv_pdf_{tag}"):
             try:
                 saved[f"pdf:{tag}"] = str(save_pdf(body, title=title))
-            except Exception as exc:  # noqa: BLE001 fpdf2/CJK 字体缺失 → 就地提示不崩回答
+            except Exception as exc:
                 st.caption(f"PDF 导出不可用: {str(exc)[:120]}")
         if saved.get(f"pdf:{tag}"):
             st.caption(f"✅ 已保存 `{saved[f'pdf:{tag}']}`")
 
 
 def _render_save_chat_log_button(messages: list[dict]) -> None:
-    """侧栏底部「保存聊天记录 .md」：整段对话（含 steps 过程）落盘到 report\。"""
     if st.sidebar.button("💾 保存聊天记录 .md → report\\", key="sv_chat_log"):
         try:
             path = save_chat_log(messages, title="聊天记录")
-        except Exception as exc:  # noqa: BLE001 导出失败只提示不崩对话
+        except Exception as exc:
             st.sidebar.caption(f"聊天记录导出不可用: {str(exc)[:120]}")
             return
         st.session_state["_saved_chat_log"] = str(path)

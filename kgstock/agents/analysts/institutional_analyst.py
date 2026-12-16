@@ -10,7 +10,6 @@ from kgstock.agents.utils.agent_utils import (
 
 
 def create_institutional_analyst(llm):
-    """A-stock national-team / institutional capital analyst (replaces the hot money tracker)."""
 
     def institutional_analyst_node(state):
         current_date = state["trade_date"]

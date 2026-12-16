@@ -1,4 +1,3 @@
-"""Generate PDF reports from analysis results using fpdf2."""
 
 from __future__ import annotations
 
@@ -129,7 +128,7 @@ _SINGLE_FACE_BOLD_FALLBACKS = {
 
 
 class PDFExportError(RuntimeError):
-    """Raised when the PDF report cannot be exported."""
+        pass
 
 
 def _ensure_fpdf2() -> None:
@@ -282,7 +281,6 @@ def _find_cjk_fonts() -> tuple[Path, Path]:
 
 
 def _collection_font_number(path: Path) -> int:
-    """Select the Simplified Chinese face from known CJK font collections."""
     return _TTC_SC_FACE_INDEXES.get(path.name, 0)
 
 
@@ -291,7 +289,6 @@ def _strip_think(text: str) -> str:
 
 
 def _strip_md_inline(text: str) -> str:
-    """Remove inline markdown formatting: **bold**, *italic*, `code`, [link](url)."""
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
     text = re.sub(r"\*(.+?)\*", r"\1", text)
     text = re.sub(r"`(.+?)`", r"\1", text)
@@ -300,7 +297,6 @@ def _strip_md_inline(text: str) -> str:
 
 
 def _compact_inline_text(text: str) -> str:
-    """Collapse table/alignment whitespace that would create wide PDF gaps."""
     return re.sub(r"[ \t\u3000]{2,}", " ", text).strip()
 
 
@@ -320,7 +316,6 @@ def _signal_color(signal: str) -> tuple[int, int, int]:
 
 
 def _missing_data_warning(final_state: dict[str, Any]) -> str | None:
-    """Return a concise warning when a report used incomplete inputs."""
     tasks = final_state.get("missing_data_tasks")
     active_count = (
         sum(
@@ -477,7 +472,6 @@ class _ReportPDF(FPDF):
         self._render_markdown(cleaned)
 
     def _render_markdown(self, text: str) -> None:
-        """Render markdown-formatted text with basic styling."""
         lines = text.split("\n")
         i = 0
         while i < len(lines):
@@ -570,10 +564,6 @@ def _collect_sections(
     final_state: dict[str, Any],
     ticker: str | None = None,
 ) -> list[tuple[str, str]]:
-    """Assemble the (title, content) report sections shared by PDF & Markdown.
-
-    Keeps both export formats in sync from a single source of truth.
-    """
     sections: list[tuple[str, str]] = []
 
     for key, title in _REPORT_SECTIONS:
@@ -647,12 +637,6 @@ def _collect_sections(
 
 
 def generate_pdf(final_state: dict[str, Any], ticker: str, trade_date: str, signal: str) -> bytes:
-    """Generate a PDF report and return it as bytes.
-
-    Raises RuntimeError if the wrong fpdf library is installed or no
-    CJK font is available on the system — callers should catch this and fall back
-    to Markdown export.
-    """
     _ensure_fpdf2()
     pdf = _ReportPDF(ticker, trade_date, signal, final_state)
     pdf.alias_nb_pages()
@@ -666,11 +650,6 @@ def generate_pdf(final_state: dict[str, Any], ticker: str, trade_date: str, sign
 
 
 def markdown_to_pdf(markdown_text: str, title: str = "") -> bytes:
-    """KGStock-Pro chat 模块：任意 markdown 文本 → PDF bytes（复用 _ReportPDF 的 CJK 渲染器）。
-
-    与 generate_pdf 同款异常契约：fpdf2 装错版本或缺中文字体时抛 RuntimeError/
-    PDFExportError，调用方 catch 后降级为只提供 Markdown。
-    """
     _ensure_fpdf2()
     doc_title = title or "KGStock-Pro 报告"
     pdf = _ReportPDF(ticker="", trade_date=datetime.now().strftime("%Y-%m-%d"), signal="")
@@ -694,11 +673,6 @@ def markdown_to_pdf(markdown_text: str, title: str = "") -> bytes:
 
 
 def generate_markdown(final_state: dict[str, Any], ticker: str, trade_date: str, signal: str, m:int,s:int) -> str:
-    """Generate a Markdown report. Font-free and always works — the safe export.
-
-    This is the bulletproof alternative to PDF when the system lacks a CJK
-    font (common on minimal Linux/Windows installs).
-    """
     ticker_label = stock_display_label(ticker, final_state)
 
     out = [

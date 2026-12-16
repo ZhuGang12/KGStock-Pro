@@ -1,12 +1,4 @@
 # -*- coding: utf-8 -*-
-"""CCv2 自定义聊天输入框（st.components.v2.component）。
-
-回传走 v2 trigger（单次 rerun 即焚，天然免重放去重）：
-- submit  ← Enter/发送按钮，值=指令文本；
-- action  ← ESC 系控制键，值="pause"|"abort"|"resume"。
-动态数据（history/running）经 data 传入，渲染函数每次被调用时刷进模块级 S；
-Enter/按钮发送不依赖 running 标志（执行中误发由服务端拒绝兜底），标志万一滞后只影响 ESC 语义。
-"""
 from __future__ import annotations
 
 import streamlit as st
@@ -197,7 +189,6 @@ KG_CHAT_INPUT = st.components.v2.component(
 
 
 def _extract_value(result) -> dict | None:
-    """ComponentResult → {"text"} / {"action"} / None（trigger 单次消费，无需去重）。"""
     if result is None:
         return None
     submit = getattr(result, "submit", None)
@@ -211,7 +202,6 @@ def _extract_value(result) -> dict | None:
 
 
 def render_chat_input(history: list[str], *, running: bool):
-    """挂载输入组件并返回本次回传值（{"text"}/{"action"}/None）。"""
     result = KG_CHAT_INPUT(
         key="kg_chat_input",
         data={"history": list(history or []), "running": bool(running)},

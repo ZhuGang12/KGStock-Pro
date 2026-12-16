@@ -1,4 +1,3 @@
-"""Helpers for displaying A-share stock identifiers in the web UI."""
 
 from __future__ import annotations
 
@@ -70,7 +69,6 @@ def _resolve_display_code(ticker: str) -> str:
 
 @lru_cache(maxsize=1024)
 def resolve_stock_name(ticker: str) -> str | None:
-    """Return the A-share name for a ticker code when local market data can resolve it."""
     code = _resolve_display_code(ticker)
     if not re.match(r"^[036]\d{5}$", code):
         return None
@@ -157,7 +155,6 @@ def _extract_stock_name_from_state(code: str, final_state: dict) -> str | None:
 
 
 def stock_display_label(ticker: str, final_state: dict | None = None) -> str:
-    """Format a stock as 'code name', falling back to the code when the name is unknown."""
     code = _resolve_display_code(ticker)
     name = resolve_stock_name(code)
 
@@ -173,7 +170,6 @@ def stock_display_label(ticker: str, final_state: dict | None = None) -> str:
 
 
 def stock_display_parts(ticker: str, final_state: dict | None = None) -> tuple[str, str | None]:
-    """Return the resolved display code and optional stock name."""
     code = _resolve_display_code(ticker)
     label = stock_display_label(code, final_state)
     if label == code:
@@ -182,7 +178,6 @@ def stock_display_parts(ticker: str, final_state: dict | None = None) -> tuple[s
 
 
 def normalize_stock_mentions(text: str, ticker: str, final_state: dict | None = None) -> str:
-    """Render code/name mentions in report text as the unified 'code name' label."""
     if not text:
         return text
 
@@ -251,7 +246,6 @@ def _normalize_report_value(value: Any, ticker: str, final_state: dict[str, Any]
 
 
 def normalize_report_state_mentions(final_state: dict[str, Any], ticker: str) -> dict[str, Any]:
-    """Normalize generated report fields in-place before saving/displaying them."""
     for key in _REPORT_TEXT_KEYS:
         if key in final_state:
             final_state[key] = _normalize_report_value(final_state[key], ticker, final_state)

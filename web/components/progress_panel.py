@@ -1,4 +1,3 @@
-"""Real-time progress display for the analysis pipeline."""
 
 from __future__ import annotations
 
@@ -23,7 +22,6 @@ def _format_time(seconds: float) -> str:
 
 
 def render_progress(tracker: ProgressTracker) -> None:
-    """Render the pipeline progress panel."""
 
     st.markdown(
         f"""

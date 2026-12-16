@@ -1,4 +1,3 @@
-"""yfinance-based news data fetching functions."""
 
 import yfinance as yf
 from datetime import datetime
@@ -8,7 +7,6 @@ from .stockstats_utils import yf_retry
 
 
 def _extract_article_data(article: dict) -> dict:
-    """Extract article data from yfinance news format (handles nested 'content' structure)."""
     if "content" in article:
         content = article["content"]
         title = content.get("title", "No title")
@@ -49,17 +47,6 @@ def get_news_yfinance(
     start_date: str,
     end_date: str,
 ) -> str:
-    """
-    Retrieve news for a specific stock ticker using yfinance.
-
-    Args:
-        ticker: Stock ticker symbol (e.g., "AAPL")
-        start_date: Start date in yyyy-mm-dd format
-        end_date: End date in yyyy-mm-dd format
-
-    Returns:
-        Formatted string containing news articles
-    """
     try:
         stock = yf.Ticker(ticker)
         news = yf_retry(lambda: stock.get_news(count=20))
@@ -103,17 +90,6 @@ def get_global_news_yfinance(
     look_back_days: int = 7,
     limit: int = 10,
 ) -> str:
-    """
-    Retrieve global/macro economic news using yfinance Search.
-
-    Args:
-        curr_date: Current date in yyyy-mm-dd format
-        look_back_days: Number of days to look back
-        limit: Maximum number of articles to return
-
-    Returns:
-        Formatted string containing global news articles
-    """
     search_queries = [
         "stock market economy",
         "Federal Reserve interest rates",

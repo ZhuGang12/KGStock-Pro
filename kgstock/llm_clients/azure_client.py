@@ -13,7 +13,6 @@ _PASSTHROUGH_KWARGS = (
 
 
 class NormalizedAzureChatOpenAI(AzureChatOpenAI):
-    """AzureChatOpenAI with normalized content output."""
 
     def invoke(self, input, config=None, **kwargs):
         response = super().invoke(input, config, **kwargs)
@@ -22,20 +21,11 @@ class NormalizedAzureChatOpenAI(AzureChatOpenAI):
 
 
 class AzureOpenAIClient(BaseLLMClient):
-    """Client for Azure OpenAI deployments.
-
-    Requires environment variables:
-        AZURE_OPENAI_API_KEY: API key
-        AZURE_OPENAI_ENDPOINT: Endpoint URL (e.g. https://<resource>.openai.azure.com/)
-        AZURE_OPENAI_DEPLOYMENT_NAME: Deployment name
-        OPENAI_API_VERSION: API version (e.g. 2025-03-01-preview)
-    """
 
     def __init__(self, model: str, base_url: Optional[str] = None, **kwargs):
         super().__init__(model, base_url, **kwargs)
 
     def get_llm(self) -> Any:
-        """Return configured AzureChatOpenAI instance."""
         self.warn_if_unknown_model()
 
         llm_kwargs = {
@@ -50,5 +40,4 @@ class AzureOpenAIClient(BaseLLMClient):
         return NormalizedAzureChatOpenAI(**llm_kwargs)
 
     def validate_model(self) -> bool:
-        """Azure accepts any deployed model name."""
         return True

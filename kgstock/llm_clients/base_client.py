@@ -13,7 +13,6 @@ _RESPONSES_INCOMPLETE_REASONS = {"max_output_tokens", "max_tokens"}
 
 
 def _truncation_field(metadata: dict):
-    """返回触发截断判定的 (字段, 值)；没截断则返回 None。"""
     for field, truncated_values in _TRUNCATION_MARKERS.items():
         value = metadata.get(field)
         if isinstance(value, str) and value.strip().lower() in truncated_values:
@@ -27,11 +26,6 @@ def _truncation_field(metadata: dict):
 
 
 def warn_if_truncated(response, model: str):
-    """回复因为撞到输出上限被截断时，明确说出来。
-
-    截断的表现是报告写到一半戛然而止，而返回值本身完全合法——不喊出来就是静默
-    失败，用户只会以为"模型没写完"，根本想不到去调 max_tokens。
-    """
     metadata = getattr(response, "response_metadata", None) or {}
     hit = _truncation_field(metadata)
     if hit:
@@ -46,13 +40,6 @@ def warn_if_truncated(response, model: str):
 
 
 def normalize_content(response):
-    """Normalize LLM response content to a plain string.
-
-    Multiple providers (OpenAI Responses API, Google Gemini 3) return content
-    as a list of typed blocks, e.g. [{'type': 'reasoning', ...}, {'type': 'text', 'text': '...'}].
-    Downstream agents expect response.content to be a string. This extracts
-    and joins the text blocks, discarding reasoning/metadata blocks.
-    """
     content = response.content
     if isinstance(content, list):
         texts = [
@@ -65,7 +52,6 @@ def normalize_content(response):
 
 
 class BaseLLMClient(ABC):
-    """Abstract base class for LLM clients."""
 
     def __init__(self, model: str, base_url: Optional[str] = None, **kwargs):
         self.model = model
@@ -73,14 +59,12 @@ class BaseLLMClient(ABC):
         self.kwargs = kwargs
 
     def get_provider_name(self) -> str:
-        """Return the provider name used in warning messages."""
         provider = getattr(self, "provider", None)
         if provider:
             return str(provider)
         return self.__class__.__name__.removesuffix("Client").lower()
 
     def warn_if_unknown_model(self) -> None:
-        """Warn when the model is outside the known list for the provider."""
         if self.validate_model():
             return
 
@@ -95,10 +79,8 @@ class BaseLLMClient(ABC):
 
     @abstractmethod
     def get_llm(self) -> Any:
-        """Return the configured LLM instance."""
         pass
 
     @abstractmethod
     def validate_model(self) -> bool:
-        """Validate that the model is supported by this client."""
         pass

@@ -1,9 +1,4 @@
 # -*- coding: utf-8 -*-
-"""飞书发送侧通道：tenant_access_token 缓存 + 单聊文本分块 + 文件消息。
-
-只用 OpenAPI REST（requests），**不 import lark_oapi**——长连接收事件在 feishu_main，
-发送侧保持零新依赖、可注入 requests 假对象做单测。 FeishuChannel。
-"""
 from __future__ import annotations
 
 import json
@@ -17,7 +12,7 @@ DEFAULT_CHUNK_LIMIT = 1500
 
 
 class FeishuApiError(RuntimeError):
-    """OpenAPI 返回非零 code（含网络层失败）。桥主循环捕获后回发告警。"""
+        pass
 
 
 class FeishuChannel:
@@ -30,10 +25,6 @@ class FeishuChannel:
 
 
     def token(self) -> str:
-        """tenant_access_token 缓存：过期前 5 分钟即重取（飞书有效 2 小时）。
-
-        ⚠️ 该接口的 tenant_access_token/expire 在响应**顶层**、没有 data 包壳
-        （im/v1/* 才有 data）——测试假响应必须照真实形状给。"""
         if self._token and time.time() < self._token_expire_at:
             return self._token
         body = self._request_json(
@@ -50,14 +41,12 @@ class FeishuChannel:
 
 
     def send_text(self, open_id: str, text: str, chunk_limit: int = DEFAULT_CHUNK_LIMIT) -> int:
-        """按段落/行分块发文本，返回发出条数（空文本不发）。"""
         chunks = split_text(text, chunk_limit)
         for chunk in chunks:
             self._send_message(open_id, "text", {"text": chunk})
         return len(chunks)
 
     def send_file(self, open_id: str, path: Path) -> None:
-        """上传并发送文件消息：.pdf 用 pdf 类型，其余（如 .md）用 stream 通用附件。"""
         path = Path(path)
         file_type = "pdf" if path.suffix.lower() == ".pdf" else "stream"
         with path.open("rb") as fh:
@@ -74,12 +63,6 @@ class FeishuChannel:
 
 
     def download_media(self, message_id: str, resource_key: str) -> bytes:
-        """下载消息内资源（音频/视频/文件统一 type=file；官方文档核实）。
-
-        权限即现有 im:message，无需新增 scope。成功 HTTP 200 返回二进制流；
-        非 200 时响应体是 JSON 错误（不是文件），尽力取 code/msg 抛 FeishuApiError——
-        绝不把错误体当音频字节返回。空参数会拼出 /resources/?type=file 被网关裸 404
-        （b'404 page not found'，），先本地拦下给出可读错误。"""
         if not message_id or not resource_key:
             raise FeishuApiError(f"飞书资源下载失败：message_id/resource_key 为空（{message_id!r}/{resource_key!r}）")
         headers = {"Authorization": f"Bearer {self.token()}"}
@@ -100,12 +83,6 @@ class FeishuChannel:
 
 
     def get_user_info(self, open_id: str) -> dict:
-        """open_id → ``{"name": 姓名, "avatar": 头像 URL}``（contact/v3）。
-
-        ⚠️ 权限口径（真机实测 99991672）：本接口吃的是**应用身份通讯录读权限**
-        `contact:contact.base:readonly`，`contact:user.base:readonly`（用户身份口径）不算。
-        未开权限/不在可见范围时 code≠0 抛 FeishuApiError——调用方吞掉回退短 ID 即可，
-        监控显示姓名属锦上添花，绝不允许影响主链路。"""
         if not open_id:
             raise FeishuApiError("查询用户信息失败：open_id 为空")
         headers = {"Authorization": f"Bearer {self.token()}"}
@@ -137,7 +114,6 @@ class FeishuChannel:
 
 
     def _request_json(self, path: str, payload: dict, authed: bool = True) -> dict:
-        """POST 并校验 code，返回**完整响应体**（顶层字段接口用这个）。"""
         headers = {"Content-Type": "application/json; charset=utf-8"}
         if authed:
             headers["Authorization"] = f"Bearer {self.token()}"
@@ -151,7 +127,6 @@ class FeishuChannel:
         return body
 
     def _post_json(self, path: str, payload: dict, authed: bool = True) -> dict:
-        """返回 data 包壳（im/v1/* 等常规接口形状）。"""
         return self._request_json(path, payload, authed).get("data") or {}
 
     def _post_multipart(self, path: str, form: dict, file_field: str, file_handle) -> dict:
@@ -173,7 +148,6 @@ class FeishuChannel:
 
 
 def split_text(text: str, limit: int = DEFAULT_CHUNK_LIMIT) -> list[str]:
-    """长文本分块：优先空行、其次换行、最后硬切；每块 ≤ limit 字符。"""
     text = str(text or "")
     if not text.strip():
         return []

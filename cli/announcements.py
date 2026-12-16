@@ -7,7 +7,6 @@ from cli.config import CLI_CONFIG
 
 
 def fetch_announcements(url: str = None, timeout: float = None) -> dict:
-    """Fetch announcements from endpoint. Returns dict with announcements and settings."""
     endpoint = url or CLI_CONFIG["announcements_url"]
     timeout = timeout or CLI_CONFIG["announcements_timeout"]
     fallback = CLI_CONFIG["announcements_fallback"]
@@ -28,7 +27,6 @@ def fetch_announcements(url: str = None, timeout: float = None) -> dict:
 
 
 def display_announcements(console: Console, data: dict) -> None:
-    """Display announcements panel. Prompts for Enter if require_attention is True."""
     announcements = data.get("announcements", [])
     require_attention = data.get("require_attention", False)
 

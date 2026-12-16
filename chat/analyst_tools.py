@@ -1,10 +1,4 @@
 # -*- coding: utf-8 -*-
-"""run_analysts：chat/飞书按方向调用 analy 的 7 个真分析师（单/多/全部）。
-
-复用 kgstock 的 analyst 工厂 / ToolNode / ConditionalLogic / create_msg_delete，
-每角色现建一张 START→Analyst⇄tools→Msg Clear→END 最小图；不跑质量门控/辩论决策、
-不写记忆日志。
-"""
 from __future__ import annotations
 
 import contextvars
@@ -41,7 +35,6 @@ def _legal_hint() -> str:
 
 
 def _parse_roles(roles: str) -> tuple[list[str], str]:
-    """解析方向串 → (标准序去重角色列表, "")；非法/空 → ([], 错误信息)。"""
     tokens = [t for t in re.split(r"[,，、\s]+", str(roles or "").strip()) if t]
     if not tokens:
         return [], f"分析方向不能为空，至少选 1 个。{_legal_hint()}"
@@ -72,15 +65,6 @@ _TOOL_NODES_LOCK = threading.Lock()
 
 
 def _tool_nodes() -> dict:
-    """7 角色 → langgraph ToolNode：工具清单与 KGStockGraph._create_tool_nodes 完全同源，
-    但构造期剥离缺失数据记录器（wrap_tool_call）。
-
-    记录器会写共享索引 ~/.kgstock/missing_data_tasks.json（Web 报告查看器的缺失数据源）；
-    chat 链路没有 reset/consume 配套，会留下永不消费的幽灵任务、并回放 Web 重试缓存
-    ——违反「不改变 analy/Web 行为」反目标。
-    ToolNode 在构造时即消化 wrap_tool_call 参数，构造完成后不再引用模块属性，
-    所以临时替换只活在构造瞬间（try/finally 保证任何退出路径都还原）。
-    """
     global _TOOL_NODES_CACHE
     cached = _TOOL_NODES_CACHE
     if cached is not None:
@@ -116,7 +100,6 @@ _FACTORIES_CACHE: dict | None = None
 
 
 def _factories() -> dict:
-    """角色 → analyst 工厂；延迟到首次调用才 import kgstock.agents（顶层绝不拉起整包）。"""
     global _FACTORIES_CACHE
     if _FACTORIES_CACHE is None:
         from kgstock.agents.analysts.fundamentals_analyst import create_fundamentals_analyst
@@ -146,11 +129,6 @@ def _today() -> str:
 
 
 def _run_one(role: str, llm, ticker: str, trade_date: str) -> str:
-    """单角色最小图：START→<Role> Analyst⇄tools_<role>→Msg Clear→END。
-
-    与 analy 管线同一批节点/工具/条件边；无质量门控、无辩论决策、不写记忆日志。
-    节点名必须逐字对上 ConditionalLogic 的 tools_<role> / "Msg Clear <Role>"。
-    """
     from kgstock.agents.utils.agent_states import AgentState
     from kgstock.agents.utils.agent_utils import create_msg_delete
     from kgstock.graph.conditional_logic import ConditionalLogic
@@ -206,7 +184,7 @@ def run_analysts(
         return f"[工具错误] {err}"
     try:
         code = a_stock.validate_analysis_ticker(ticker)
-    except Exception as exc:  # noqa: BLE001 非法代码在任何 LLM 调用之前当场拒
+    except Exception as exc:
         return f"[工具错误] {exc}"
     ref = str(curr_date or "").strip()
     if not ref:
@@ -231,7 +209,7 @@ def run_analysts(
         sections.append(f"## {display}报告\n")
         try:
             sections.append(_run_one(role, llm, code, ref))
-        except Exception as exc:  # noqa: BLE001 单角色失败不拖垮其余（韧性口径同 ToolNode）
+        except Exception as exc:
             sections.append(f"[工具错误] {display}分析失败: {exc}")
         sections.append("")
     return "\n".join(sections)

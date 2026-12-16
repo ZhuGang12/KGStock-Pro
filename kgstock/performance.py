@@ -1,20 +1,3 @@
-"""决策绩效统计 —— 这套 agent 到底准不准。
-
-决策和真实收益其实一直都在存：`TradingMemoryLog` 每次分析落一条
-`[日期 | 代码 | 评级 | pending]`，下次跑同一只票时 `_resolve_pending_entries()`
-会拉真实行情回填 raw 收益与 alpha（对沪深 300）。缺的只是**汇总**——在此之前
-整个仓库连一个胜率都算不出来。
-
-零 LLM 成本：只读已经落盘的结果，不重跑任何分析。
-
-⚠️ 这不是回测。每条记录是"某天做的判断在固定持有期后的表现"，不是一个可交易的
-组合：持有窗口互相重叠、没有仓位管理、没有交易成本、幸存下来的样本也可能有偏。
-所以这里**不算夏普、不做年化**——用离散、重叠的决策点去annualize 只会得到一个
-看着专业但没有意义的数字。
-
-指标口径参考 Vibe-Trading（MIT，https://github.com/HKUDS/Vibe-Trading）的
-`agent/backtest/metrics.py`：胜率与盈亏统计按已完成交易计，不按逐 bar 收益计。
-"""
 
 from __future__ import annotations
 
@@ -28,7 +11,6 @@ MIN_MEANINGFUL_SAMPLE = 20
 
 
 def _parse_pct(value: Optional[str]) -> Optional[float]:
-    """把记忆日志里的 "+5.0%" 解析回 0.05。解析不了返回 None（不当成 0）。"""
     if not value:
         return None
     text = str(value).strip().replace("%", "")
@@ -39,7 +21,6 @@ def _parse_pct(value: Optional[str]) -> Optional[float]:
 
 
 def _parse_holding_days(value) -> Optional[int]:
-    """解析持有天数。记忆日志的格式是 `5d`，不是裸数字。"""
     if value is None:
         return None
     digits = "".join(ch for ch in str(value) if ch.isdigit())
@@ -55,7 +36,6 @@ _RATING_DIRECTION = {
 
 @dataclass
 class DecisionRecord:
-    """一条已结算的决策。"""
 
     date: str
     ticker: str
@@ -67,7 +47,6 @@ class DecisionRecord:
 
 @dataclass
 class GroupStats:
-    """一组决策的表现。"""
 
     count: int = 0
     up_rate: Optional[float] = None
@@ -127,11 +106,6 @@ def _stats(records: List[DecisionRecord]) -> GroupStats:
 
 
 def load_records(entries: List[dict]) -> List[DecisionRecord]:
-    """从 TradingMemoryLog 解析出的条目里取已结算的那些。
-
-    未结算（pending）和 raw 收益解析不出来的都跳过——把解析失败当成 0% 收益会
-    悄悄把统计拉向中性，正是这类报表最容易骗人的地方。
-    """
     records: List[DecisionRecord] = []
     for e in entries:
         if e.get("pending"):
@@ -154,12 +128,6 @@ def load_records(entries: List[dict]) -> List[DecisionRecord]:
 
 
 def rating_monotonicity(by_rating: Dict[str, GroupStats]) -> Optional[bool]:
-    """更看好的评级，实际收益是不是真的更高？
-
-    这是"这套 agent 准不准"最直接的检验：五档评级从 Buy 到 Sell，平均 alpha
-    应当单调递减。只在**每一档都有样本**时才给结论，否则返回 None——拿两三档
-    去判断单调性没有意义。
-    """
     ordered = [by_rating.get(r) for r in RATINGS_5_TIER]
     if any(g is None or g.count == 0 or g.avg_alpha is None for g in ordered):
         return None
@@ -168,15 +136,6 @@ def rating_monotonicity(by_rating: Dict[str, GroupStats]) -> Optional[bool]:
 
 
 def summarize(entries: List[dict]) -> Dict[str, Any]:
-    """汇总记忆日志里的全部决策。
-
-    Args:
-        entries: `TradingMemoryLog.load_entries()` 的返回值。
-
-    Returns:
-        统计字典。`resolved` 为 0 时其余字段为空，调用方据此提示"还没有可统计的
-        结果"，而不是显示一堆 0%。
-    """
     total = len(entries)
     pending = sum(1 for e in entries if e.get("pending"))
     records = load_records(entries)
@@ -225,7 +184,6 @@ def _rate(value: Optional[float]) -> str:
 
 
 def format_report(summary: Dict[str, Any]) -> str:
-    """把统计结果排成给人看的文本。"""
     if summary["resolved"] == 0:
         return (
             f"暂无可统计的决策结果。\n"

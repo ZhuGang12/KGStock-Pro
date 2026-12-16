@@ -1,22 +1,3 @@
-"""/win 价格档预测核心。
-
-对单只 A 股「今日剩余 / 下一交易日」期末价格做 40 档等宽概率预测：
-区间 [跌停价, 涨停价] 等宽 40 分，±2σ 恰为涨跌停全幅，
-σ ∝ √当日剩余交易分钟。输出固定结构的 markdown（标题行、事实行、
-40 行档位表、三条尾部注记），日历降级告警原样透传到顶部。
-
-口径要点：
-
-- 目标日=今日剩余（交易日且剩余>0 且 now<15:00，μ=现价、现价≤0 退回昨收，
-  r=剩余/240）；否则下一交易日（μ=最后交易日收盘价，r=1）。集合竞价开始前
-  （9:15 前）行情快照仍是上一交易日收盘时点，与下一交易日分支共用同一换算。
-- 非交易时段涨跌停不直取接口值，按 μ×上一交易日涨跌幅比例（自动贴
-  5%/10%/20%/30% 分档，Decimal 半进位到分）重算；比例非标准时保留接口值。
-- compute_ladder：等宽 40 档，高斯权重 w_i=exp(-((center_i-mu)/sigma)^2/2)，
-  先全表归一化再逐档 round(2)，残差按 0.01 粒度摊给高概率档保证合计=100.00。
-- 档位表按价格由高到低排列（档位 1=涨停侧，★=参照价所在档）；方向概率数字前
-  加 ↑/↓ 箭头标明整档相对参照价的方向。
-"""
 
 from __future__ import annotations
 
@@ -56,7 +37,6 @@ _NOTE_REL_TMPL = "注：「相对现价」列=该档中枢价相对{ref_label} {
 
 
 def _fmt_price(x: float) -> str:
-    """价格显示：3 位小数起（档宽可细于 0.01），去掉多余的末位 0、最少保 2 位。"""
     s = f"{x:.3f}"
     if s.endswith("0"):
         s = s[:-1]
@@ -64,8 +44,6 @@ def _fmt_price(x: float) -> str:
 
 
 def compute_ladder(limit_down: float, limit_up: float, mu: float, sigma: float) -> list[dict]:
-    """40 档等宽概率表（**按价格升序**，渲染层负责倒序展示）：
-    """
     if not limit_up > limit_down:
         raise ValueError(f"要求 limit_up > limit_down，实得 limit_up={limit_up}, limit_down={limit_down}")
     if not sigma > 0 or not math.isfinite(sigma):
@@ -99,26 +77,16 @@ _LIMIT_RATIO_TOL = 0.02
 
 
 def _snap_limit_ratio(value: float) -> float | None:
-    """把报价隐含的涨跌停比例贴到交易所分档；贴不上（差>0.02）返回 None。"""
     best = min(_LIMIT_RATIO_BANDS, key=lambda b: abs(b - value))
     return best if abs(best - value) <= _LIMIT_RATIO_TOL else None
 
 
 def _mul_round_half_up(base: float, ratio: float, up: bool) -> float:
-    """base×(1±ratio) 四舍五入到分（Decimal 半进位，避开 float round 的银行家舍入）。"""
     factor = Decimal(1) + (Decimal(str(ratio)) if up else -Decimal(str(ratio)))
     return float((Decimal(str(base)) * factor).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def _next_day_limits(mu: float, last_close: float, limit_up: float, limit_down: float):
-    """目标日口径的涨跌停：μ×上一交易日涨跌幅比例重算，返回 (涨停, 跌停, 是否已换算)。
-
-    适用于报价快照属上一交易日收盘时点的两种目标日：
-    「下一交易日」（非交易日/盘后）与「今日剩余」但开盘前（pre_open）。
-
-    μ==last_close（平盘/僵尸价退回）时基准未变不重算；比例贴不上交易所分档、或结果
-    非法时保留接口值（recomputed=False，由 _NOTE_LIMITS「以接口值为准」口径兜底）。
-    """
     if not (last_close > 0) or mu <= 0 or mu == last_close:
         return limit_up, limit_down, False
     r_up = _snap_limit_ratio(limit_up / last_close - 1.0)
@@ -133,10 +101,6 @@ def _next_day_limits(mu: float, last_close: float, limit_up: float, limit_down: 
 
 
 def _band_rel(mu: float, lo: float, hi: float, i: int) -> str:
-    """档与参照价的位置关系："above"（整档高于 mu）/"below"（整档低于 mu）/"at"（mu 落在档内）。
-
-    方向概率累计与表格箭头/★ 标记共用同一口径。
-    """
     if mu < lo:
         return "above"
     if mu > hi or (mu == hi and i != _BANDS - 1):
@@ -145,12 +109,6 @@ def _band_rel(mu: float, lo: float, hi: float, i: int) -> str:
 
 
 def _direction_probs(rels: list[str], probs: list[float]) -> list[float]:
-    """各档方向概率（%）：以 mu（现价，非交易时段为昨收）为参照的**同向累计**概率。
-
-    rel="above" → Σ prob[j], j≥i；rel="below" → Σ prob[j], j≤i；rel="at" → 该档自身
-    概率。入参 probs 为**已摊残差**的显示值，故方向概率与表内概率逐行自洽
-    （不会出现「合计对不上」）。
-    """
     out: list[float] = []
     for i, rel in enumerate(rels):
         if rel == "above":
@@ -164,7 +122,6 @@ def _direction_probs(rels: list[str], probs: list[float]) -> list[float]:
 
 
 def win_prediction(ticker: str, now_cn: datetime | None = None) -> str:
-    """单票 40 档价格分布预测 markdown。now_cn 仅测试注入用，缺省 beijing_now()。"""
     now = now_cn if now_cn is not None else tc.beijing_now()
     if now.tzinfo is None or now.tzinfo.utcoffset(now) is None:
         raise ValueError("now_cn 必须是 tz-aware 的北京时间 datetime，不接受 naive 时间")

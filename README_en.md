@@ -3,7 +3,7 @@
 A multi-agent AI research project for China A-shares, with two modules and three entry points:
 
 - **analy** — deep-analysis report generation (a full pipeline of 7 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstockpro-analy` (Streamlit Web UI)
-- **chat** — conversational stock-screener Agent (chat → LLM calls tools → progressive whole-market filtering/sorting → report export as .md/.pdf), entry point `kgstockpro-chat`, including the `/win` price-band prediction and `/full` comprehensive-evaluation commands
+- **chat** — conversational stock-screener Agent (chat → LLM calls tools → progressive whole-market filtering/sorting → report export as .md/.pdf), entry point `kgstockpro-chat`, including the `/win` price-band prediction, `/full` comprehensive-evaluation commands and whole-market technical screening (MA bull alignment + recent limit-ups)
 - **Feishu bridge** — send commands from a phone via Feishu (Lark) and receive replies and report files, entry point `kgstockpro-feishu`
 
 > ⚠️ All outputs are AI-generated for research and demonstration only, and do not constitute investment advice.
@@ -21,6 +21,7 @@ A multi-agent AI research project for China A-shares, with two modules and three
 ### chat conversational screening
 
 - **Whole-market first pass + progressive narrowing**: e.g. "find all private enterprises among A-shares" → "keep those with PE under 30 and market cap 10–50 B"; full hits are stored in the session result set, and `refine_current` keeps filtering/sorting them
+- **Whole-market technical screening**: e.g. "find companies with MA5>MA10>MA20 and a limit-up within 10 sessions" → `screen_technical` uses the standard functions in `kgstock/dataflows/screen.py` (trading calendar / Eastmoney limit-up pool / Sina daily K-lines / limit-up price and MA calculations); full hits also enter the session result set
 - **Per-stock deep detail**: concept blocks, lock-up expiry details, fundamentals, etc. by ticker
 - **`/win` price-band prediction**: a 40-band equal-width probability distribution of the next session's closing price for one A-share (limit-down → limit-up; an approximate statistical model)
 - **`/full` comprehensive evaluation**: run the entire analy pipeline + debate decision from one command (requires confirmation, may take over an hour)

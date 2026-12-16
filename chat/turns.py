@@ -1,16 +1,10 @@
 # -*- coding: utf-8 -*-
-"""回合事件流 → UI 消息字典的纯聚合器（原 ui._run_turn 的去 Streamlit 化版本）。
-
-worker 线程消费 agent 事件时跑这里得到权威 reply dict；fragment 只负责把原始事件
-实时渲染给人看，收尾用的是本函数的返回值。纯函数：不 import streamlit、不碰 IO。
-"""
 from __future__ import annotations
 
 from typing import Iterator
 
 
 def fmt_duration(seconds: float) -> str:
-    """秒数 → 人类可读时长：≥1 小时带「小时」，≥1 分钟带「分」，秒保留 1 位小数。"""
     total = round(float(seconds), 1)
     hours, rem = divmod(total, 3600.0)
     minutes, secs = divmod(rem, 60.0)
@@ -72,7 +66,6 @@ def consume_events(events: Iterator[dict]) -> dict:
 
 
 def event_to_line(ev: dict) -> str | None:
-    """agent 事件 → 一行人类可读摘要；usage/answer 等无需展示的事件返回 None。"""
     etype = ev.get("type")
     if etype == "reasoning":
         return f"🧠 {str(ev.get('text', ''))[:200]}"

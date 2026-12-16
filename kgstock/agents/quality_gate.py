@@ -32,7 +32,6 @@ FAILURE_MARKERS = [
 
 
 def _hard_check_report(analyst_type: str, report: str) -> tuple:
-    """Run hard checks on a single report. Returns (grade, detail)."""
     if not report or not report.strip():
         return ("F", "报告为空")
 
@@ -67,7 +66,6 @@ def _hard_check_report(analyst_type: str, report: str) -> tuple:
 def _build_review_prompt(
     reports: dict, trade_date: str, ticker: str
 ) -> str:
-    """Build the LLM review prompt."""
     report_sections = []
     for analyst_type, field in REPORT_FIELDS.items():
         name = ANALYST_NAMES[analyst_type]
@@ -116,12 +114,6 @@ def _build_review_prompt(
 
 
 def create_quality_gate(llm):
-    """Factory for the data quality gate node.
-
-    Sits between the last analyst Msg Clear and Bull Researcher.
-    Layer 1: hard checks (code). Layer 2: LLM review (one call).
-    Writes data_quality_summary to state for downstream consumers.
-    """
 
     def quality_gate_node(state) -> dict:
         trade_date = state["trade_date"]

@@ -1,13 +1,4 @@
 # -*- coding: utf-8 -*-
-"""飞书桥多用户准入名单与申请码（纯逻辑 + JSON 持久化，可全量单测）。
-
-多组织成员遥控口径：
-- 安全边界不放宽：**白名单 ∪ 管理员准入用户** 的 p2p 消息才执行指令；
-- 其余单聊者拿 6 位申请码（24h 有效、复用），管理员在聊天里 `/approve <码|open_id>`；
-- 名单落 `<repo>/data/feishu_users.json`（KGSTOCK_FS_USERS_FILE 覆盖，测试注入 tmp_path）。
-
-本模块不 import lark_oapi、不联网；时间源可注入（now）便于测过期/冷却。
-"""
 from __future__ import annotations
 
 import json
@@ -24,7 +15,6 @@ def _default_path() -> Path:
 
 
 class UserStore:
-    """准入名单 + 待批申请码。所有变更即时落盘（写临时文件再 replace，避免半截 JSON）。"""
 
     def __init__(self, path=None, now=time.time) -> None:
         self.path = Path(path) if path is not None else _default_path()
@@ -38,7 +28,6 @@ class UserStore:
         return open_id in self._admitted
 
     def recently_requested(self, open_id: str) -> bool:
-        """冷却期内已给过引导回执（桥据此少发消息防刷屏；申请本身不受限）。"""
         entry = self._live_pending(open_id)
         return bool(entry) and (self._now() - entry["requested_at"]) < NOTICE_COOLDOWN
 
@@ -62,7 +51,6 @@ class UserStore:
 
 
     def request(self, open_id: str) -> str | None:
-        """取（或新建）申请码；已准入返回 None。未过期的旧码直接复用。"""
         if open_id in self._admitted:
             return None
         entry = self._live_pending(open_id)
@@ -74,7 +62,6 @@ class UserStore:
         return code
 
     def approve(self, code: str) -> str | None:
-        """按申请码放行（一码一用）；直接放行某人走 admit()。"""
         arg = str(code or "").strip()
         for oid, entry in list(self._pending.items()):
             if entry["code"] == arg and self._live(oid, entry):
@@ -85,7 +72,6 @@ class UserStore:
         return None
 
     def admit(self, open_id: str) -> bool:
-        """直接准入（幂等）；返回是否新增。"""
         open_id = str(open_id or "").strip()
         if not open_id or open_id in self._admitted:
             return False

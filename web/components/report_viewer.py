@@ -1,4 +1,3 @@
-"""Render the completed analysis report with expandable sections and PDF download."""
 
 from __future__ import annotations
 
@@ -194,7 +193,6 @@ def render_report(
     signal: str,
     elapsed: float | None = None,
 ) -> None:
-    """Render the full analysis report."""
 
     color, cn_signal = _signal_style(signal)
     ticker_label = stock_display_label(ticker, final_state)
@@ -254,7 +252,7 @@ def render_report(
             return
         try:
             saved[note_key] = str(_save_report_file(data, label, ext))
-        except Exception as exc:  # noqa: BLE001 — 落盘失败只提示不崩页面
+        except Exception as exc:
             saved[note_key] = f"[保存失败] {str(exc)[:120]}"
 
     def _render_saved_note(note_key: str) -> None:
@@ -282,7 +280,7 @@ def render_report(
     with col_pdf:
         try:
             pdf_bytes = generate_pdf(final_state, ticker, trade_date, signal)
-        except Exception as exc:  # noqa: BLE001 — never let PDF crash the page
+        except Exception as exc:
             pdf_bytes = None
             st.button(
                 "📄 PDF 不可用",

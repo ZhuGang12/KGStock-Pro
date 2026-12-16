@@ -1,10 +1,4 @@
 # -*- coding: utf-8 -*-
-"""KGStock-Pro 对话模块持久层：会话 JSON 落盘 + 指令历史。纯 Python，不 import streamlit。
-
-路径沿用 chat/config.py 的 ~/.kgstock-chat/ 惯例；两个环境变量把路径指到 tmp（测试用）：
-KGSTOCK_CHAT_SESSION_DIR（会话目录）、KGSTOCK_CHAT_HISTORY_FILE（历史文件全路径）。
-回合会话文件只由后台 worker 单一写者落盘，本模块只提供原子写。
-"""
 from __future__ import annotations
 
 import json
@@ -41,14 +35,11 @@ def history_path() -> Path:
 
 
 def new_session_id() -> str:
-    """文件名主干即 id：创建时刻 + 短随机串，upsert 时稳定不变。"""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     return f"{stamp}-{uuid.uuid4().hex[:8]}"
 
 
 def serialize_messages(messages: list) -> list[dict]:
-    """LangChain 消息 → JSON 可存列表。只覆盖本会话会出现的四类；未知类型直接拒绝，
-    宁可落盘失败也不让半截的对话历史进存档（载入后模型会拿错上下文）。"""
     payload: list[dict] = []
     for m in messages:
         if isinstance(m, SystemMessage):
@@ -73,7 +64,6 @@ def serialize_messages(messages: list) -> list[dict]:
 
 
 def deserialize_messages(payload: list[dict]) -> list:
-    """serialize_messages 的逆过程；坏条目整批拒收（调用方按「载入失败」处理）。"""
     messages: list = []
     for item in payload or []:
         if not isinstance(item, dict):
@@ -93,7 +83,6 @@ def deserialize_messages(payload: list[dict]) -> list:
 
 
 def df_to_payload(df: pd.DataFrame | None) -> dict | None:
-    """当前结果集 → 可存 JSON。超行数上限截断并标记（全市场约 5400 行，实际不触顶）。"""
     if df is None:
         return None
     truncated = len(df) > SESSION_DF_MAX_ROWS
@@ -112,7 +101,6 @@ def payload_to_df(payload: dict | None) -> pd.DataFrame | None:
 
 
 def save_session(record: dict) -> Path:
-    """按 record["id"] upsert 写 <sessions_dir>/<id>.json，tmp+os.replace 原子落盘。"""
     sid = str(record["id"])
     directory = sessions_dir()
     directory.mkdir(parents=True, exist_ok=True)
@@ -129,7 +117,6 @@ def save_session(record: dict) -> Path:
 
 
 def _read_record(path: Path) -> dict | None:
-    """坏文件（半截 JSON / 顶层非 dict / 无 id）一律判废返回 None，不抛。"""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -147,7 +134,6 @@ def load_session(session_id: str) -> dict | None:
 
 
 def list_sessions() -> list[dict]:
-    """按 updated_at 倒序的摘要列表；坏文件跳过不抛。"""
     directory = sessions_dir()
     summaries: list[dict] = []
     if not directory.exists():
@@ -180,8 +166,6 @@ def load_history() -> list[str]:
 
 
 def append_history(text: str) -> None:
-    """记一条真实发给 agent 的指令：空白忽略；同条重复移到尾部（连续重复等效不重记）；
-    尾部截 HISTORY_MAX。落盘失败静默——历史丢了不该打断对话。"""
     text = str(text or "").strip()
     if not text:
         return
@@ -204,10 +188,6 @@ def now_iso() -> str:
 
 def build_record(agent, session_id: str, created_at: str | None, messages_ui: list[dict],
                  model_info: dict, interrupted: bool, pending_ask: dict | None = None) -> dict:
-    """UI 消息 + agent 状态 → 会话存档 record（纯数据组装）。
-
-    pending_ask：ask_user 待答态（{"tool_call_id","question"}）；不存的话，重载后
-    UI 仍提示「直接输入即为回答」，而那条输入会被错发成新一轮 HumanMessage。"""
     title = next(
         (str(m.get("content", ""))[:40] for m in messages_ui if m.get("role") == "user"),
         "",

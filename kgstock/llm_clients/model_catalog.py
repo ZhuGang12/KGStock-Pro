@@ -1,4 +1,3 @@
-"""Shared model catalog for CLI selections and validation."""
 
 from __future__ import annotations
 
@@ -9,7 +8,6 @@ ProviderModeOptions = Dict[str, Dict[str, List[ModelOption]]]
 
 
 MODEL_OPTIONS: ProviderModeOptions = {
-    # 2026-12-03 refresh: current public lineups per vendor docs (see KGStock CHANGELOG).
     "openai": {
         "quick": [
             ("GPT-5.4 Mini - Fast, strong coding and tool use", "gpt-5.4-mini"),
@@ -60,8 +58,6 @@ MODEL_OPTIONS: ProviderModeOptions = {
         ],
     },
     "deepseek": {
-        # Official lineup is now deepseek-flash (V4.1-Flash-1017) + deepseek-v4-pro;
-        # legacy names below are still accepted but served by the new models.
         "quick": [
             ("DeepSeek Flash - Current canonical model (V4.1-Flash), 1M ctx", "deepseek-flash"),
             ("Custom model ID", "custom"),
@@ -102,7 +98,6 @@ MODEL_OPTIONS: ProviderModeOptions = {
         ],
     },
     "kimi": {
-        # K2 series retires end of Dec 2026; K3.1 Pro (always-thinking) is current.
         "quick": [
             ("Kimi K3.1 Pro Highspeed - Same intelligence, 2-3x faster", "kimi-k3.1-pro-highspeed"),
             ("Kimi K3 - Previous flagship, 1M ctx", "kimi-k3"),
@@ -142,12 +137,10 @@ MODEL_OPTIONS: ProviderModeOptions = {
 
 
 def get_model_options(provider: str, mode: str) -> List[ModelOption]:
-    """Return shared model options for a provider and selection mode."""
     return MODEL_OPTIONS[provider.lower()][mode]
 
 
 def get_known_models() -> Dict[str, List[str]]:
-    """Build known model names from the shared CLI catalog."""
     return {
         provider: sorted(
             {

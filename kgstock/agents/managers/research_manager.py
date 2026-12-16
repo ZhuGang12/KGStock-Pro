@@ -1,4 +1,3 @@
-"""Research Manager: turns the bull/bear debate into a structured investment plan for the trader."""
 
 from __future__ import annotations
 

@@ -1,4 +1,3 @@
-"""Background thread runner for KGStockGraph pipeline."""
 
 from __future__ import annotations
 
@@ -24,7 +23,6 @@ def _run_key(ticker: str, trade_date: str) -> tuple[str, str]:
 
 
 def _prune_active_runs(now: float) -> None:
-    """Drop finished entries past the re-attach window (completed runs are kept forever)."""
     expired = [
         key
         for key, entry in _ACTIVE_RUNS.items()
@@ -37,11 +35,6 @@ def _prune_active_runs(now: float) -> None:
 
 
 def adopt_orphan_run() -> ProgressTracker | None:
-    """Re-attach a background run orphaned by a lost browser session.
-
-    运行中的线程优先（任意时刻都能挂上）；已完成的运行**永久**可挂（结束画面不因时间退出），
-    其余已结束的运行只在 ORPHAN_REATTACH_WINDOW 内可挂，超时/中止/无果的运行返回 None。
-    """
     now = time.time()
     with _ACTIVE_RUNS_LOCK:
         _prune_active_runs(now)
@@ -78,7 +71,6 @@ _ANALYST_REPORT_KEYS = [
 
 
 def _is_selected(tracker: ProgressTracker, stage_id: str) -> bool:
-    """未选中的阶段一律不标 done——旧断点重放带出已关模块的键时也不掺进分母。"""
     return tracker.selected_stages is None or stage_id in tracker.selected_stages
 
 
@@ -88,7 +80,6 @@ def _discard_stopped_run(
     config: dict,
     tracker: ProgressTracker,
 ) -> None:
-    """Clear resumable artifacts for a user-stopped run."""
     from kgstock.graph.checkpointer import clear_checkpoint
 
     clear_incomplete_task(ticker, trade_date)
@@ -97,7 +88,6 @@ def _discard_stopped_run(
 
 
 def _strip_think_tags(text: str) -> str:
-    """Remove <think>...</think> blocks from LLM output."""
     return re.sub(r"<think>.*?</think>\s*", "", text, flags=re.DOTALL).strip()
 
 
@@ -105,7 +95,6 @@ def _detect_completed_stages(
     chunk: dict[str, Any],
     tracker: ProgressTracker,
 ) -> None:
-    """Check the streamed chunk for newly completed stages."""
     for report_key in _ANALYST_REPORT_KEYS:
         stage_id = _REPORT_KEY_TO_STAGE[report_key]
         if not _is_selected(tracker, stage_id):
@@ -147,7 +136,6 @@ def _detect_completed_stages(
 
 
 def _infer_active_stage(tracker: ProgressTracker) -> None:
-    """Set the current_stage to the first non-completed *selected* stage."""
     from web.progress import STAGE_IDS
 
     candidates = tracker.selected_stages if tracker.selected_stages is not None else STAGE_IDS
@@ -158,7 +146,6 @@ def _infer_active_stage(tracker: ProgressTracker) -> None:
 
 
 def _run(ticker: str, trade_date: str, config: dict, tracker: ProgressTracker) -> None:
-    """Execute the full pipeline in the current thread."""
     from cli.stats_handler import StatsCallbackHandler
     from kgstock.graph.trading_graph import KGStockGraph
 
@@ -249,12 +236,6 @@ def run_analysis_in_thread(
     tracker: ProgressTracker,
     modules: dict | None = None,
 ) -> threading.Thread:
-    """Launch the pipeline in a daemon thread. Returns the thread handle.
-
-    modules=None 表示调用方没有模块选择概念（旧调用方），行为与从前一致；
-    传入时存的是**归一化后**的 10 键字典——续跑、暂停记录、错误页继续都从
-    tracker.modules 取，保证断点拓扑与图构建用的始终是同一份选择。
-    """
     tracker.ticker = ticker
     tracker.trade_date = trade_date
     tracker.is_running = True
