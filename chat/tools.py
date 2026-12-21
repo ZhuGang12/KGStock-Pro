@@ -20,20 +20,26 @@ _BASE_FRAME_CACHE: dict = {}
 
 COLUMN_HELP = (
     "可用字段: code,name,board(板块:主板/创业板/科创板/北交所,代码前缀派生),"
-    "price,pct_chg,pe_ttm,pb,mcap_yi(总市值亿),float_mcap_yi,"
+    "price,pct_chg,pe_ttm,pb,turnover(换手率%),mcap_yi(总市值亿),float_mcap_yi,"
     "industry,nature(企业性质·近似口径),"
     "lockup_date(下次解禁日),lift_cap_yi(解禁市值亿),lockup_type,"
     "close(基准日收盘),ma5,ma10,ma20,zt_dates(10日内涨停日),zt_times(涨停次数),"
     "zt_pcts,last_date(基准日),"
     "vol_first_avg(量能前半段均量/股),vol_last_avg(量能后半段均量/股),"
-    "vol_growth(后段/前段倍数),vol_slope(量能线性斜率)"
+    "vol_growth(后段/前段倍数),vol_slope(量能线性斜率),"
+    "macd,macds,macdh,rsi,rsi_6,rsi_12,rsi_24,kdj_k,kdj_d,kdj_j,"
+    "boll,boll_ub,boll_lb,atr,vwma,mfi,close_50_sma,close_200_sma,close_10_ema,"
+    "macd_golden(MACD金叉),macd_dead(MACD死叉),macd_above_zero(DIF>0),kdj_golden(KDJ金叉)"
+    "（指标列需先经 screen_indicators 计算并入会话）"
 )
 
 _FIELD_ALIASES = {
     "市值": "mcap_yi", "总市值": "mcap_yi", "流通市值": "float_mcap_yi",
     "价格": "price", "现价": "price", "股价": "price",
     "涨跌幅": "pct_chg", "涨幅": "pct_chg",
-    "市盈率": "pe_ttm", "市净率": "pb", "行业": "industry",
+    "市盈率": "pe_ttm", "pe": "pe_ttm", "PE": "pe_ttm", "市盈率TTM": "pe_ttm",
+    "市净率": "pb", "PB": "pb", "行业": "industry",
+    "换手率": "turnover", "换手": "turnover", "turnover_rate": "turnover",
     "性质": "nature", "企业性质": "nature",
     "解禁日期": "lockup_date", "下次解禁日": "lockup_date", "解禁市值": "lift_cap_yi",
     "代码": "code", "名称": "name", "板块": "board", "上市板": "board", "市场板块": "board",
@@ -43,15 +49,32 @@ _FIELD_ALIASES = {
     "收盘": "close", "收盘价": "close",
     "量能": "vol_growth", "量能倍数": "vol_growth",
     "量能斜率": "vol_slope", "前段均量": "vol_first_avg", "后段均量": "vol_last_avg",
+    "MACD": "macd", "DIF": "macd", "dif": "macd", "DEA": "macds", "dea": "macds",
+    "MACD信号线": "macds", "MACD柱": "macdh", "红绿柱": "macdh",
+    "MACD金叉": "macd_golden", "金叉": "macd_golden", "MACD死叉": "macd_dead", "死叉": "macd_dead",
+    "RSI": "rsi", "RSI6": "rsi_6", "RSI12": "rsi_12", "RSI24": "rsi_24",
+    "KDJ": "kdj_k", "K值": "kdj_k", "D值": "kdj_d", "J值": "kdj_j",
+    "KDJ金叉": "kdj_golden",
+    "布林中轨": "boll", "布林上轨": "boll_ub", "布林下轨": "boll_lb",
+    "BOLL": "boll", "ATR": "atr", "MFI": "mfi", "VWMA": "vwma",
+    "50日均线": "close_50_sma", "200日均线": "close_200_sma", "10日EMA": "close_10_ema",
 }
 
+_INDICATOR_NUMERIC_FIELDS = {
+    "macd", "macds", "macdh", "rsi", "rsi_6", "rsi_12", "rsi_24",
+    "kdj_k", "kdj_d", "kdj_j", "boll", "boll_ub", "boll_lb",
+    "atr", "vwma", "mfi", "close_50_sma", "close_200_sma", "close_10_ema",
+}
+_INDICATOR_BOOL_FIELDS = {"macd_golden", "macd_dead", "macd_above_zero", "kdj_golden"}
+_INDICATOR_FIELDS = _INDICATOR_NUMERIC_FIELDS | _INDICATOR_BOOL_FIELDS
+
 _NUMERIC_FIELDS = {
-    "price", "pct_chg", "pe_ttm", "pb", "mcap_yi", "float_mcap_yi",
+    "price", "pct_chg", "pe_ttm", "pb", "turnover", "mcap_yi", "float_mcap_yi",
     "lift_cap_yi", "close", "ma5", "ma10", "ma20", "zt_times",
     "vol_first_avg", "vol_last_avg", "vol_growth", "vol_slope",
-}
+} | _INDICATOR_NUMERIC_FIELDS
 _DATE_FIELDS = {"lockup_date"}
-_BOOL_FIELDS: set[str] = set()
+_BOOL_FIELDS: set[str] = set() | _INDICATOR_BOOL_FIELDS
 _OPS = {">", "<", ">=", "<=", "==", "!=", "in", "contains"}
 
 _ASPECT_METHODS = {
@@ -63,7 +86,9 @@ _ASPECT_METHODS = {
 
 def _canon_field(field) -> str:
     f = str(field or "").strip()
-    return _FIELD_ALIASES.get(f, f)
+    if f in _FIELD_ALIASES:
+        return _FIELD_ALIASES[f]
+    return f.lower() if _re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", f) else f
 
 
 def _load_market_frame() -> pd.DataFrame:
@@ -285,21 +310,126 @@ def enrich_current(
         return f"fields_json 不是合法 JSON: {exc}"
     if not isinstance(wanted, list) or not wanted:
         return "fields_json 必须是非空字段数组。"
+    canon = [_canon_field(f) for f in wanted]
+    ind_fields = [f for f in canon if f in _INDICATOR_FIELDS]
+    base_fields = [f for f in canon if f not in _INDICATOR_FIELDS]
+    df = session.df
+    notices = ""
+    if base_fields:
+        try:
+            frame = _load_market_frame()
+        except Exception as exc:
+            return f"[数据源提示] 基础表拉取失败: {exc}"
+        for fc in base_fields:
+            if fc not in frame.columns:
+                return f"字段 {fc!r} 不可用。{COLUMN_HELP}"
+        df = df.drop(columns=[c for c in base_fields if c in df.columns])
+        add_cols = ["code", *[c for c in base_fields if c != "code"]]
+        df = df.merge(frame[list(dict.fromkeys(add_cols))], on="code", how="left")
+        notices = _notice_line()
+    if ind_fields:
+        try:
+            df, note = _compute_indicator_columns(df, ind_fields, "")
+        except Exception as exc:
+            return f"[数据源提示] 指标计算失败: {exc}。请稍后重试。"
+        notices += note
+    session.set_result(df, f"enrich_current fields={fields_json}")
+    return notices + _render(df, f"已补充字段 {canon}，共 {len(df)} 家。")
+
+
+def _indicator_input_names(fields: list[str]) -> list[str]:
+    inputs: list[str] = []
+    for f in fields:
+        if f in ("kdj_k", "kdj_d", "kdj_j", "kdj_golden"):
+            deps = ["kdjk", "kdjd"]
+        elif f in ("macd_golden", "macd_dead", "macd_above_zero"):
+            deps = ["macd", "macds"]
+        else:
+            deps = [f]
+        for d in deps:
+            if d not in inputs:
+                inputs.append(d)
+    return inputs
+
+
+def _compute_indicator_columns(df: pd.DataFrame, fields: list[str], end_date: str) -> tuple[pd.DataFrame, str]:
+    res = _screen.compute_market_indicators(
+        df["code"].astype(str).tolist(), _indicator_input_names(fields),
+        end_date=str(end_date or "")[:10] or None,
+    )
+    ind = res["frame"]
+    out = df.drop(columns=[c for c in [*fields, "last_date"] if c in df.columns])
+    if ind.empty:
+        for c in [*fields, "last_date"]:
+            out[c] = pd.NA
+        note = "全部标的指标取数失败，指标列为空。"
+    else:
+        keep = ["code", *[c for c in [*fields, "last_date"] if c in ind.columns]]
+        out = out.merge(ind[keep], on="code", how="left")
+        note = (
+            f"指标计算成功 {res['analyzed']} 只、失败 {res['failed']} 只；基准日 {res['base_date']}。\n"
+            + "".join(f"- {n}\n" for n in res["notes"])
+        )
+    return out, note
+
+
+@tool
+def screen_indicators(
+    indicators_json: Annotated[str, '要计算的指标 JSON 数组，如 ["macd","macds","rsi"]；支持 macd/macds/macdh/rsi/rsi_6/rsi_12/rsi_24/kdj_k/kdj_d/kdj_j/boll/boll_ub/boll_lb/atr/vwma/mfi/close_50_sma/close_200_sma/close_10_ema 及派生 macd_golden/macd_dead/macd_above_zero/kdj_golden'],
+    conditions_json: Annotated[str, '在指标值上的 JSON 条件数组，如 [{"field":"rsi","op":"<","value":30}]；空数组=只计算不过滤'] = "[]",
+    sort_by: Annotated[str, "排序字段（支持中文别名），空=不排序"] = "",
+    ascending: Annotated[bool, "升序=True/降序=False"] = True,
+    end_date: Annotated[str, "基准日 YYYY-MM-DD，空=今天"] = "",
+) -> str:
+    """全市场技术指标筛选：对全部 A 股批量计算 MACD/RSI/KDJ/BOLL 等指标（与单票
+    get_indicators 同一 stockstats 口径），按条件过滤后全量存入会话结果集。
+
+    「MACD金叉」传条件 macd_golden==true、「RSI<30」传 rsi<30、「KDJ金叉」传
+    kdj_golden==true。命中表带快照列（含换手率/PE/PB/市值），可用 refine_current
+    继续叠加快照条件收窄。当日首次全量取数约需数分钟，失败返回告警字符串。
+    """
+    try:
+        wanted = json.loads(indicators_json) if isinstance(indicators_json, str) else indicators_json
+    except (TypeError, ValueError) as exc:
+        return f"indicators_json 不是合法 JSON: {exc}"
+    if not isinstance(wanted, list) or not wanted:
+        return "indicators_json 必须是非空指标数组。"
+    fields = [_canon_field(f) for f in wanted]
+    bad = [f for f in fields if f not in _INDICATOR_FIELDS]
+    if bad:
+        return f"指标 {bad} 不支持，可选: {sorted(_INDICATOR_FIELDS)}"
+    conds, err = _parse_conditions(conditions_json)
+    if err:
+        return f"无法筛选: {err}"
+    for c in conds:
+        if _canon_field(c.get("field")) not in _INDICATOR_FIELDS:
+            return (
+                f"screen_indicators 的条件只能用本次计算的指标列（{fields}），"
+                f"收到 {_canon_field(c.get('field'))!r}；快照条件请命中后用 refine_current 叠加。"
+            )
+        if _canon_field(c.get("field")) not in fields:
+            fields.append(_canon_field(c.get("field")))
     try:
         frame = _load_market_frame()
     except Exception as exc:
-        return f"[数据源提示] 基础表拉取失败: {exc}"
-    df = session.df.drop(columns=[c for c in [_canon_field(f) for f in wanted] if c in session.df.columns])
-    add_cols = ["code"]
-    for f in wanted:
-        fc = _canon_field(f)
-        if fc not in frame.columns:
-            return f"字段 {fc!r} 不可用。{COLUMN_HELP}"
-        if fc not in add_cols:
-            add_cols.append(fc)
-    df = df.merge(frame[add_cols], on="code", how="left")
-    session.set_result(df, f"enrich_current fields={fields_json}")
-    return _notice_line() + _render(df, f"已补充字段 {[_canon_field(f) for f in wanted]}，共 {len(df)} 家。")
+        return f"[数据源提示] 全市场基础表拉取失败: {exc}。请稍后重试。"
+    try:
+        merged, note = _compute_indicator_columns(frame, fields, end_date)
+    except Exception as exc:
+        return f"[数据源提示] 全市场指标计算失败: {exc}。新浪/mootdx 数据源可能临时不可用，请稍后重试。"
+    matched, err = _apply_conditions(merged, conds)
+    if err:
+        return f"无法筛选: {err}"
+    matched, err = _sort_frame(matched, sort_by, ascending)
+    if err:
+        return f"排序失败: {err}"
+    session = get_current_session()
+    if session is not None:
+        session.set_result(matched, f"screen_indicators indicators={fields} conds={conditions_json} sort={sort_by}/{ascending} end={end_date}")
+    head = f"全市场指标筛选（{','.join(fields)}）：共 {len(matched)} 家命中。\n{note}"
+    if matched.empty:
+        return _notice_line() + head + "没有股票满足当前条件。建议放宽阈值或减少条件后重试。"
+    return _notice_line() + head + _render(matched, f"命中 {len(matched)} 家（完整结果已存入会话，可用 refine_current 继续收窄）。")
 
 
 @tool
@@ -439,4 +569,4 @@ def get_win_prediction(
         return f"[工具错误] get_win_prediction({ticker}) 失败: {exc}"
 
 
-TOOLS = [screen_market, screen_technical, refine_current, enrich_current, get_stock_detail, reset_screening, save_report, list_files, search_files, read_file, write_file, edit_file, get_win_prediction, run_analysts, ask_user]
+TOOLS = [screen_market, screen_technical, screen_indicators, refine_current, enrich_current, get_stock_detail, reset_screening, save_report, list_files, search_files, read_file, write_file, edit_file, get_win_prediction, run_analysts, ask_user]

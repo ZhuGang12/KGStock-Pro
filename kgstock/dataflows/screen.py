@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json as _json
+import re as _re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
@@ -253,6 +254,84 @@ def volume_trend(closes: list[dict], window: int = 10, min_growth: float = 1.1) 
 def is_volume_expanding(closes: list[dict], window: int = 10, min_growth: float = 1.1) -> bool:
     res = volume_trend(closes, window, min_growth)
     return bool(res and res["vol_expanding"])
+
+
+_INDICATOR_RENAMES = {"kdjk": "kdj_k", "kdjd": "kdj_d"}
+
+
+def compute_market_indicators(codes: Iterable[str], indicators: Iterable[str],
+                              end_date: str | date | None = None,
+                              max_workers: int = _MAX_WORKERS) -> dict:
+    from stockstats import wrap
+
+    uniq_codes = list(dict.fromkeys(a._normalize_ticker(str(c)) for c in codes))
+    wanted = [str(i).strip().lower() for i in indicators if str(i).strip()]
+    if not wanted:
+        raise ValueError("indicators 不能为空")
+    if any(not _re.fullmatch(r"[a-z][a-z0-9_]*", i) for i in wanted):
+        raise ValueError(f"indicators 含非法标识符: {wanted}")
+    end_str = _to_date(end_date).strftime("%Y-%m-%d") if end_date is not None \
+        else str(a._market_today())[:10]
+
+    def _one(code: str) -> dict | None:
+        try:
+            data = a._load_ohlcv_astock(code, end_str)
+            if data is None or data.empty:
+                return None
+            df = wrap(data.copy())
+            row: dict = {"code": code}
+            for ind in wanted:
+                series = df[ind]
+                v = series.iloc[-1]
+                row[_INDICATOR_RENAMES.get(ind, ind)] = None if pd.isna(v) else float(v)
+            if {"kdjk", "kdjd"} & set(wanted):
+                k, d = df["kdjk"], df["kdjd"]
+                kv, dv = k.iloc[-1], d.iloc[-1]
+                row["kdj_j"] = None if pd.isna(kv) or pd.isna(dv) else float(3 * kv - 2 * dv)
+                row["kdj_golden"] = bool(
+                    len(k) >= 2 and k.iloc[-2] <= d.iloc[-2] and kv > dv
+                )
+            if {"macd", "macds"} & set(wanted):
+                m, s = df["macd"], df["macds"]
+                mv, sv = m.iloc[-1], s.iloc[-1]
+                cross = len(m) >= 2 and not pd.isna(m.iloc[-2]) and not pd.isna(s.iloc[-2])
+                row["macd_golden"] = bool(cross and m.iloc[-2] <= s.iloc[-2] and mv > sv)
+                row["macd_dead"] = bool(cross and m.iloc[-2] >= s.iloc[-2] and mv < sv)
+                row["macd_above_zero"] = bool(not pd.isna(mv) and mv > 0)
+            dates = pd.to_datetime(data["Date"])
+            row["last_date"] = dates.iloc[-1].strftime("%Y-%m-%d")
+            return row
+        except Exception as exc:
+            a.logger.warning("指标计算失败 %s: %r", code, exc)
+            return None
+
+    rows: list[dict] = []
+    failed = 0
+    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as ex:
+        futs = {ex.submit(_one, c): c for c in uniq_codes}
+        for fut in as_completed(futs):
+            r = fut.result()
+            if r is None:
+                failed += 1
+            else:
+                rows.append(r)
+    frame = pd.DataFrame(rows)
+    if not frame.empty:
+        frame = frame.sort_values("code").reset_index(drop=True)
+    base_dates = set(frame["last_date"]) if not frame.empty else set()
+    notes = [
+        "指标口径与单票 get_indicators 相同（stockstats 默认参数：MACD 12/26/9、RSI 14、KDJ 9,3,3）；"
+        "rsi_6/rsi_12/rsi_24 为对应窗口 RSI",
+        "派生列：macd_golden=当日 DIF 上穿 DEA（金叉）、macd_dead=下穿（死叉）、"
+        "macd_above_zero=DIF>0、kdj_golden=当日 K 上穿 D、kdj_j=3K-2D",
+        "数据源=新浪/mootdx 日K（当日磁盘缓存），指标值为基准日最近一个交易日收盘口径",
+    ]
+    if failed:
+        notes.append(f"{failed} 只取数/计算失败，未纳入结果")
+    if len(base_dates) > 1:
+        notes.append(f"各股基准日不一致: {sorted(base_dates)}（可能含停牌/新股）")
+    return {"frame": frame, "analyzed": len(rows), "failed": failed,
+            "base_date": max(base_dates) if base_dates else "", "notes": notes}
 
 
 def screen_ma_bull_with_limit_up(window: int = 10, end_date: str | date | None = None,

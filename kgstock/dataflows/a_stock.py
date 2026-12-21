@@ -4414,7 +4414,7 @@ def _em_datacenter_table(
 
 
 _SNAPSHOT_FS = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048"
-_SNAPSHOT_FIELDS = "f2,f3,f9,f12,f14,f20,f21,f23,f100,f115"
+_SNAPSHOT_FIELDS = "f2,f3,f8,f9,f12,f14,f20,f21,f23,f100,f115"
 _SNAPSHOT_PAGE_SIZE = 200
 _SNAPSHOT_MAX_PAGES = 80
 
@@ -4471,6 +4471,7 @@ def _snapshot_via_clist() -> pd.DataFrame:
                     "pct_chg": _to_float(it.get("f3")),
                     "pe_ttm": _to_float(it.get("f115")),
                     "pb": _to_float(it.get("f23")),
+                    "turnover": _to_float(it.get("f8")),
                     "mcap_yi": mcap / 1e8 if mcap is not None else None,
                     "float_mcap_yi": fmcap / 1e8 if fmcap is not None else None,
                     "industry": str(it.get("f100") or ""),
@@ -4485,7 +4486,7 @@ def _snapshot_via_clist() -> pd.DataFrame:
     return pd.DataFrame(
         rows,
         columns=[
-            "code", "name", "price", "pct_chg", "pe_ttm", "pb",
+            "code", "name", "price", "pct_chg", "pe_ttm", "pb", "turnover",
             "mcap_yi", "float_mcap_yi", "industry",
         ],
     )
@@ -4539,6 +4540,7 @@ def _snapshot_via_datacenter_tencent() -> pd.DataFrame:
                 "pct_chg": (q or {}).get("change_pct"),
                 "pe_ttm": (q or {}).get("pe_ttm"),
                 "pb": (q or {}).get("pb"),
+                "turnover": (q or {}).get("turnover_pct"),
                 "mcap_yi": (q or {}).get("mcap_yi"),
                 "float_mcap_yi": (q or {}).get("float_mcap_yi"),
                 "industry": industry,
@@ -4551,7 +4553,7 @@ def _snapshot_via_datacenter_tencent() -> pd.DataFrame:
     return pd.DataFrame(
         rows,
         columns=[
-            "code", "name", "price", "pct_chg", "pe_ttm", "pb",
+            "code", "name", "price", "pct_chg", "pe_ttm", "pb", "turnover",
             "mcap_yi", "float_mcap_yi", "industry",
         ],
     )
@@ -4563,7 +4565,9 @@ def get_market_snapshot(force_refresh: bool = False) -> pd.DataFrame:
     if not force_refresh and os.path.exists(cache_file):
         try:
             with open(cache_file, encoding="utf-8") as f:
-                return pd.DataFrame(_json.load(f))
+                cached = pd.DataFrame(_json.load(f))
+            if "turnover" in cached.columns:
+                return cached
         except Exception:
             logger.warning("snapshot cache unreadable, refetching: %s", cache_file)
 

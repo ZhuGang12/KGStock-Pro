@@ -61,7 +61,9 @@ _SYSTEM_TMPL_BASE = (
     "规则:\n"
     "1. 全市场初筛必须用 screen_market；用户追问「在刚才结果里再筛/换个排序」必须用 "
     "refine_current（不要重跑全市场）；给个别股票补充深度信息用 get_stock_detail。\n"
-    "2. 条件与排序字段可用中文别名（如「市值」「下次解压日期」），工具会映射；字段不确定时先看报错里列出的可用字段。"
+    "2. 条件与排序字段可用中文别名（如「市值」「换手率」「下次解压日期」），工具会映射；字段不确定时先看报错里列出的可用字段。"
+    "「换手率>3%」「市盈率<20」「市净率<1」等快照类条件直接用 screen_market 的 "
+    "turnover/pe_ttm/pb 字段（换手率单位为百分数，3% 传 3）。"
     "用户提到「北交所」「科创板」「创业板」「主板」作为筛选条件时，用 board 字段的 ==/in 条件传板块名"
     "（如 [{{\"field\":\"board\",\"op\":\"==\",\"value\":\"北交所\"}}]），screen_market/refine_current/screen_technical 结果集都支持；"
     "board 由代码前缀派生，须向用户注明为近似口径。\n"
@@ -110,6 +112,17 @@ _SCREEN_RULE_TMPL = (
     "该工具取数耗时数分钟，返回 [数据源提示] 时如实转告并建议重试。\n"
 )
 
+_INDICATOR_RULE_TMPL = (
+    "14. 用户要求按「MACD/RSI/KDJ/布林带/ATR/MFI」等技术指标做全市场或结果集内筛选"
+    "（如「MACD金叉」「RSI<30」「KDJ的J值>100」「DIF>0」）时，必须调用 screen_indicators："
+    "indicators_json 传本次要用的指标数组（如 [\"macd\",\"macds\",\"rsi\"]），"
+    "conditions_json 传指标条件（金叉用 macd_golden==true、死叉用 macd_dead==true、"
+    "KDJ金叉用 kdj_golden==true）；不得自行编造指标值。若用户是在既有结果集内叠加指标条件，"
+    "先 enrich_current 补指标列再 refine_current 过滤。指标口径（stockstats 默认参数："
+    "MACD 12/26/9、RSI 14、KDJ 9,3,3）以工具返回说明为准，须向用户注明；"
+    "该工具全市场取数耗时数分钟，返回 [数据源提示] 时如实转告并建议重试。\n"
+)
+
 _ANALYST_RULE_TMPL = (
     "12. 用户要求分析单只 A 股并指明方向（如「技术分析002008」）时，必须调用 run_analysts"
     "（roles 传对应英文名，多个用逗号分隔，全部传 all；可选方向：market 技术 / social 情绪 / "
@@ -121,7 +134,7 @@ _ANALYST_RULE_TMPL = (
 )
 
 _SYSTEM_TMPL = (_SYSTEM_TMPL_BASE + _WIN_RULE_TMPL + _ANALYST_RULE_TMPL
-                + _SCREEN_RULE_TMPL + _SYSTEM_TMPL_TAIL)
+                + _SCREEN_RULE_TMPL + _INDICATOR_RULE_TMPL + _SYSTEM_TMPL_TAIL)
 
 
 def _estimate_tokens(text: str) -> int:
