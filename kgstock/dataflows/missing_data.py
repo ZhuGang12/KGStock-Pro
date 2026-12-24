@@ -54,6 +54,7 @@ TOOL_LABELS = {
     "get_dividend_history": "现金分红明细",
     "get_margin_trading": "融资融券明细",
     "get_convertible_bonds": "可转债明细",
+    "get_guarantee_details": "对外担保明细",
     "get_ah_shares": "A+H股详情",
     "get_institutional_holdings": "机构持股明细",
 }
@@ -523,6 +524,7 @@ def _tool_registry() -> dict[str, Any]:
         get_ah_shares,
         get_concept_blocks,
         get_convertible_bonds,
+        get_guarantee_details,
         get_dragon_tiger_board,
         get_fund_flow,
         get_fundamentals,
@@ -565,6 +567,7 @@ def _tool_registry() -> dict[str, Any]:
         get_dividend_history,
         get_margin_trading,
         get_convertible_bonds,
+        get_guarantee_details,
         get_ah_shares,
         get_institutional_holdings,
     ]

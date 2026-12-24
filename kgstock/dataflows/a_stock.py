@@ -631,6 +631,167 @@ def _eastmoney_datacenter(
     return []
 
 
+
+_NOTICE_LIST_URL = "https://np-anotice-stock.eastmoney.com/api/security/ann"
+_NOTICE_CONTENT_URL = "https://np-cnotice-stock.eastmoney.com/api/content/ann"
+_GUARANTEE_KEYWORDS = ("担保", "诉讼", "仲裁")
+_GUARANTEE_LOOKBACK_DAYS = int(os.environ.get("GUARANTEE_LOOKBACK_DAYS", "1095"))
+_GUARANTEE_MAX_NOTICES = int(os.environ.get("GUARANTEE_MAX_NOTICES", "8"))
+_GUARANTEE_CONTENT_KEYS = (
+    "担保总额", "担保额度", "担保余额", "累计对外担保", "逾期担保", "违规担保",
+    "被担保", "担保对象", "连带责任", "资产负债率", "净资产", "控股子公司",
+    "全资子公司", "参股公司", "股东", "第三方", "合并报表外", "反担保", "抵押", "质押",
+    "诉讼", "仲裁", "涉案", "判决", "裁定", "调解", "执行", "冻结", "失信",
+    "代偿", "或有负债", "预计负债", "现金流", "偿还", "兑付", "授信",
+)
+
+
+def _guarantee_notice_list(code: str, cutoff: str) -> list[dict]:
+    end = datetime.strptime(cutoff, "%Y-%m-%d")
+    start = end - timedelta(days=_GUARANTEE_LOOKBACK_DAYS)
+    headers = {"User-Agent": _UA, "Referer": "https://data.eastmoney.com/"}
+    rows: list[dict] = []
+    for page in range(1, 11):
+        params = {
+            "sr": "-1", "page_size": "100", "page_index": str(page), "ann_type": "A",
+            "client_source": "web", "stock_list": code, "f_node": "0", "s_node": "0",
+            "begin_time": f"{start:%Y-%m-%d}", "end_time": cutoff,
+        }
+        r = _em_get(_NOTICE_LIST_URL, params=params, headers=headers, timeout=15)
+        batch = (r.json().get("data") or {}).get("list") or []
+        rows.extend(batch)
+        if len(batch) < 100:
+            break
+    return rows
+
+
+def _guarantee_notice_content(art_code: str) -> str:
+    headers = {"User-Agent": _UA, "Referer": "https://data.eastmoney.com/"}
+    parts: list[str] = []
+    for page in range(1, 11):
+        params = {"art_code": art_code, "client_source": "web", "page_index": str(page)}
+        r = _em_get(_NOTICE_CONTENT_URL, params=params, headers=headers, timeout=15)
+        data = r.json().get("data") or {}
+        text = str(data.get("notice_content") or "")
+        clean = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", " ", text)).strip()
+        if clean:
+            parts.append(clean)
+        try:
+            total_pages = int(data.get("page_size") or 1)
+        except (TypeError, ValueError):
+            total_pages = 1
+        if page >= max(1, min(total_pages, 10)):
+            break
+    return " ".join(parts)
+
+
+def _guarantee_evidence(text: str, limit: int = 1500) -> str:
+    if not text:
+        return ""
+    spans: list[tuple[int, int]] = []
+    for kw in _GUARANTEE_CONTENT_KEYS:
+        pos = text.find(kw)
+        if pos >= 0:
+            spans.append((max(0, pos - 90), min(len(text), pos + 240)))
+    if not spans:
+        return text[:limit]
+    spans.sort()
+    merged: list[list[int]] = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    out = " …… ".join(text[a:b] for a, b in merged)
+    return (out[:limit] + "……（正文已截断，完整内容见公告原文）") if len(out) > limit else out
+
+
+def get_guarantee_details(
+    ticker: Annotated[str, "A-stock code"],
+    curr_date: Annotated[str, "Analysis date yyyy-mm-dd (required)"],
+) -> str:
+    code = _normalize_ticker(ticker)
+    cutoff = str(curr_date or "")[:10]
+    try:
+        datetime.strptime(cutoff, "%Y-%m-%d")
+    except ValueError:
+        cutoff = ""
+    ref_date = cutoff or str(_market_today())
+    lines = [
+        f"# 对外担保明细 | {code} | 截至 {cutoff or '今日（分析日未提供，未做时点截断）'}",
+        f"数据源：东方财富公告大全（近 {_GUARANTEE_LOOKBACK_DAYS} 天「担保/诉讼/仲裁」类公告标题 + 正文摘录）",
+    ]
+    if _is_historical(cutoff):
+        lines.append(
+            f"⚠️ 未来函数防护：公告列表按分析日 {cutoff} 往前 {_GUARANTEE_LOOKBACK_DAYS} 天回溯且只留公告日"
+            "不晚于分析日的公告；公告正文为披露当日的历史原文。但公告库是此刻的存量，"
+            "若期间有补发/更正，须以公告编号与日期核对当时可得性，不得默认当时已知。"
+        )
+    try:
+        rows = _guarantee_notice_list(code, ref_date)
+    except Exception as e:
+        lines.append(f"担保公告列表查询失败: {_conn_error_brief(e)}")
+        lines.append("[数据缺失: 对外担保明细]")
+        return "\n".join(lines)
+
+    def _date(row: dict) -> str:
+        return str(row.get("notice_date") or "")[:10]
+
+    kept, dropped = [], 0
+    for row in rows:
+        day = _date(row)
+        title = str(row.get("title") or "")
+        if cutoff and (not day or day > cutoff):
+            dropped += 1
+            continue
+        if "制度" in title or "管理办法" in title:
+            continue
+        if any(kw in title for kw in _GUARANTEE_KEYWORDS):
+            kept.append(row)
+    if dropped:
+        lines.append(f"⚠️ 复盘口径：已剔除公告日晚于 {cutoff} 的公告 {dropped} 条（不得当作当时已知事实）。")
+
+    if not kept:
+        lines.append(
+            f"近 {_GUARANTEE_LOOKBACK_DAYS} 天无「担保/诉讼/仲裁」类公告（列表共 {len(rows)} 条）。"
+            "注意：东财数据中心无结构化担保明细表，本接口只覆盖**公告披露**口径——"
+            "「无相关公告」不等于「公司无对外担保/无诉讼」，须结合资产负债表「预计负债」与 get_news 交叉验证。"
+        )
+        lines.append("[数据缺失: 对外担保明细（公告口径无命中）]")
+        return "\n".join(lines)
+
+    lines.append(
+        f"命中 {len(kept)} 条相关公告；以下按公告日晚→早列出前 {_GUARANTEE_MAX_NOTICES} 条的正文要素摘录。"
+        "⚠️ 正文是**公告原文片段**，金额/比例口径以原文为准（多为万元/亿元、占最近一期经审计净资产比例）；"
+        "担保额度≠实际发生额，公告中「授信额度」也不等于担保总额，引用时务必区分。"
+    )
+    total = 0
+    for row in kept[:_GUARANTEE_MAX_NOTICES]:
+        art = str(row.get("art_code") or "")
+        title = str(row.get("title") or "")
+        lines.append(f"\n## {_date(row)} | {title}")
+        lines.append(f"- 公告编号 {art or '-'}（东财公告正文）")
+        if not art:
+            continue
+        try:
+            content = _guarantee_notice_content(art)
+        except Exception as e:
+            lines.append(f"- 正文取数失败: {_conn_error_brief(e)}")
+            continue
+        evidence = _guarantee_evidence(content)
+        lines.append(f"- 要素摘录：{evidence}" if evidence else "- 正文要素摘录为空（可能为附件型公告）")
+        total += 1
+    if len(kept) > _GUARANTEE_MAX_NOTICES:
+        lines.append(f"\n（另有 {len(kept) - _GUARANTEE_MAX_NOTICES} 条相关公告未展开，标题口径已计入命中数。）")
+    lines.append(
+        "\n分析引导（基本面模块集中分析用）：从上述摘录中归纳 ① 担保总额/额度/余额及占净资产比例；"
+        "② 担保对象分类——控股/全资子公司、股东或关联方、合并报表外第三方（含持股比例、资产负债率超 70% 部分）；"
+        "③ 风险——有无诉讼/仲裁、逾期担保、违规担保、代偿与反担保、连带责任、担保集中度；"
+        "④ 与有息负债、可转债、资产负债率、经营性现金流一起判断偿付压力，不得把「授信额度」当「担保总额」。"
+    )
+    return "\n".join(lines)
+
+
 def _ths_eps_forecast(code: str) -> pd.DataFrame:
     url = f"https://basic.10jqka.com.cn/new/{code}/worth.html"
     headers = {

@@ -31,6 +31,7 @@ from kgstock.agents.utils.signal_data_tools import (
     get_dividend_history,
     get_margin_trading,
     get_convertible_bonds,
+    get_guarantee_details,
     get_ah_shares,
     get_institutional_holdings,
 )
@@ -66,4 +67,3 @@ def create_msg_delete():
     return delete_messages
 
 
-        

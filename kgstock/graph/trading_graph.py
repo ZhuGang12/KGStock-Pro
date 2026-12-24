@@ -59,6 +59,7 @@ from kgstock.agents.utils.agent_utils import (
     get_dividend_history,
     get_margin_trading,
     get_convertible_bonds,
+    get_guarantee_details,
     get_ah_shares,
     get_institutional_holdings,
 )
@@ -463,6 +464,7 @@ class KGStockGraph:
                     get_industry_comparison,
                     get_top_shareholders,
                     get_convertible_bonds,
+                    get_guarantee_details,
                 ],
                 handle_tool_errors=True,
                 wrap_tool_call=make_tool_call_recorder("fundamentals"),

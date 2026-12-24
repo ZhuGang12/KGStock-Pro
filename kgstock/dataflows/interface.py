@@ -45,6 +45,7 @@ from .a_stock import (
     get_dividend_history as get_astock_dividend_history,
     get_margin_trading as get_astock_margin_trading,
     get_convertible_bonds as get_astock_convertible_bonds,
+    get_guarantee_details as get_astock_guarantee_details,
     get_ah_shares as get_astock_ah_shares,
     get_institutional_holdings as get_astock_institutional_holdings,
     get_market_snapshot as get_astock_market_snapshot,
@@ -99,6 +100,7 @@ TOOLS_CATEGORIES = {
             "get_dividend_history",
             "get_margin_trading",
             "get_convertible_bonds",
+            "get_guarantee_details",
             "get_ah_shares",
             "get_institutional_holdings",
         ]
@@ -200,6 +202,9 @@ VENDOR_METHODS = {
     },
     "get_convertible_bonds": {
         "a_stock": get_astock_convertible_bonds,
+    },
+    "get_guarantee_details": {
+        "a_stock": get_astock_guarantee_details,
     },
     "get_ah_shares": {
         "a_stock": get_astock_ah_shares,

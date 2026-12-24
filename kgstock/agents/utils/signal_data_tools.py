@@ -266,6 +266,14 @@ def get_convertible_bonds(
     return route_to_vendor("get_convertible_bonds", ticker, curr_date)
 
 
+@tool("get_guarantee_details", description="Retrieve external-guarantee (对外担保) detail from East Money announcement disclosures: ~3 years of 担保/诉讼/仲裁 announcements up to curr_date with body evidence excerpts; analyze total guarantee amount/quota/balance and % of net assets, guarantee targets (控股/全资子公司, 股东/关联方, 合并报表外第三方, 资产负债率>70%), risk (诉讼/仲裁, 逾期/违规担保, 代偿, 反担保, 连带责任, 或有负债). 授信额度 != 担保额度 != 实际发生担保总额; keep original units (万元/亿元). Empty result means no related announcement, NOT proof of no guarantees/lawsuits; cross-check 预计负债 and get_news. Announcements after curr_date are excluded.")
+def get_guarantee_details(
+    ticker: Annotated[str, "A-stock code (e.g. 300001)"],
+    curr_date: Annotated[str, "Analysis date in YYYY-MM-DD format (required)"],
+) -> str:
+    return route_to_vendor("get_guarantee_details", ticker, curr_date)
+
+
 @tool
 def get_ah_shares(
     ticker: Annotated[str, "A-stock code (e.g. 600030)"],
