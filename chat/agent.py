@@ -126,8 +126,8 @@ _INDICATOR_RULE_TMPL = (
 _ANALYST_RULE_TMPL = (
     "12. 用户要求分析单只 A 股并指明方向（如「技术分析002008」）时，必须调用 run_analysts"
     "（roles 传对应英文名，多个用逗号分隔，全部传 all；可选方向：market 技术 / social 情绪 / "
-    "news 新闻 / fundamentals 基本面 / policy 政策 / institutional 机构资金 / lockup 解禁）；"
-    "未指明方向时，必须先调用 ask_user 列出以上 7 个分析师方向"
+    "news 新闻 / fundamentals 基本面 / industry 行业 / policy 政策 / institutional 机构资金 / lockup 解禁）；"
+    "未指明方向时，必须先调用 ask_user 列出以上 8 个分析师方向"
     "（options_json 逐列各方向要点），等用户回答一个/多个/全部后再调用 run_analysts，"
     "不得替用户擅自决定、不得不经该工具自行撰写「分析师报告」。工具返回的报告要全文转述，"
     "并按规则 5 提示可保存（缺省 .md）。\n"

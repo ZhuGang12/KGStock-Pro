@@ -35,6 +35,7 @@ _ANALYST_SECTIONS = [
     ("sentiment_report", "💬 市场情绪"),
     ("news_report", "📰 新闻舆情"),
     ("fundamentals_report", "📋 基本面"),
+    ("industry_report", "🏭 行业分析"),
     ("policy_report", "🏛️ 政策分析"),
     ("institutional_report", "🏦 机构资金"),
     ("hot_money_report", "游资追踪(旧模块)"),

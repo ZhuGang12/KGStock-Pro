@@ -25,6 +25,7 @@ _MODULE_LABELS: list[tuple[str, str]] = [
     ("social", "情绪分析"),
     ("news", "新闻舆情"),
     ("fundamentals", "基本面"),
+    ("industry", "行业分析"),
     ("policy", "政策分析"),
     ("institutional", "机构资金"),
     ("lockup", "解禁监控"),
@@ -49,7 +50,7 @@ def modules_from_checks(checks: dict) -> tuple[dict, str | None]:
 
     modules = normalize_modules(corrected)
     error = (
-        None if analysts_any else "请至少勾选一个分析模块（分析组 7 个模块任选其一即可运行）。"
+        None if analysts_any else "请至少勾选一个分析模块（分析组 8 个模块任选其一即可运行）。"
     )
     return modules, error
 
@@ -75,7 +76,7 @@ def _render_module_controls() -> None:
     risk_enabled = all_analysts and bool(st.session_state.get("mod_debate", True))
     st.checkbox("风控评估", value=True, key="mod_risk", disabled=not risk_enabled)
     if not all_analysts:
-        st.caption("辩论决策需勾选全部 7 个分析模块后才可勾选。")
+        st.caption("辩论决策需勾选全部 8 个分析模块后才可勾选。")
 
 
 _CUSTOM_MODEL_SENTINEL = "custom"

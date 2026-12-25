@@ -337,6 +337,7 @@ _REPORT_SECTIONS = [
     ("sentiment_report", "市场情绪报告"),
     ("news_report", "新闻舆情报告"),
     ("fundamentals_report", "基本面报告"),
+    ("industry_report", "行业分析报告"),
     ("policy_report", "政策分析报告"),
     ("institutional_report", "机构资金报告"),
     ("hot_money_report", "游资追踪(旧模块)"),

@@ -53,6 +53,8 @@ class AgentState(MessagesState):
         str, "Report from the News Researcher of current world affairs"
     ]
     fundamentals_report: Annotated[str, "Report from the Fundamentals Researcher"]
+    industry_report: Annotated[str, "Report from the Industry Analyst (A-stock specific)"]
+    industry_report: Annotated[str, "Report from the Industry Analyst (A-stock specific)"]
     policy_report: Annotated[str, "Report from the Policy Analyst (A-stock specific)"]
     institutional_report: Annotated[str, "Report from the National Team / Institutional Capital Analyst (A-stock specific)"]
     lockup_report: Annotated[str, "Report from the Lockup/Reduction Watcher (A-stock specific)"]

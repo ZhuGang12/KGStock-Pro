@@ -2,7 +2,7 @@
 
 A multi-agent AI research project for China A-shares, with two modules and three entry points:
 
-- **analy** — deep-analysis report generation (a full pipeline of 7 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstockpro-analy` (Streamlit Web UI)
+- **analy** — deep-analysis report generation (a full pipeline of 8 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstockpro-analy` (Streamlit Web UI)
 - **chat** — conversational stock-screener Agent (chat → LLM calls tools → progressive whole-market filtering/sorting → report export as .md/.pdf), entry point `kgstockpro-chat`, including the `/win` price-band prediction, `/full` comprehensive-evaluation commands and whole-market technical screening (MA bull alignment + recent limit-ups)
 - **Feishu bridge** — send commands from a phone via Feishu (Lark) and receive replies and report files, entry point `kgstockpro-feishu`
 
@@ -12,7 +12,7 @@ A multi-agent AI research project for China A-shares, with two modules and three
 
 ### analy deep analysis
 
-- **7 analysts → debate-decision pipeline**: market (technical) / sentiment / news / fundamentals + A-share specialists (policy, institutional capital, lock-up expiry monitor); then bull vs bear debate → trader decision → three-way risk debate → portfolio-manager final call. The Web UI sidebar groups modules for selection by group
+- **8 analysts → debate-decision pipeline**: market (technical) / sentiment / news / fundamentals + A-share specialists (industry, policy, institutional capital, lock-up expiry monitor); then bull vs bear debate → trader decision → three-way risk debate → portfolio-manager final call. The Web UI sidebar groups modules for selection by group (Industry Analyst added in v1.0.9, 2026-12-26)
 - **Data-quality gate**: every analyst report passes hard checks plus an LLM review; gaps are surfaced as warnings in the report header
 - **Historical replay**: pass a past date to re-run analysis; the data layer truncates point-in-time data to avoid lookahead bias
 - **Decision performance stats**: `kgstockpro performance` computes settled-decision metrics (e.g. direction accuracy) with zero LLM calls
@@ -82,6 +82,8 @@ Copy `.env.example` to `.env` and set the API key of your provider (OpenAI / Ant
 > **v1.0.7**: the fundamental analyst now covers external-guarantee details via `get_guarantee_details` (East Money announcement disclosures over ~3 years titled with guarantee/litigation/arbitration, including total guarantee amount, classification of guaranteed parties, litigation and overdue/illegal/compensation risks, cut off at the analysis date); the report gains a consolidated "Guarantees & Liabilities Analysis" chapter and a consolidated "Cash Flow Analysis" chapter, plus a 9th must-collect item for guarantees. The analy/chat/Feishu modules share this single fundamental-analyst implementation. Synced with KGStock-TUI 3.2.1 and KGStock 0.5.3 (user decision: full sync, all three projects get a version bump).
 >
 > **v1.0.8**: the fundamental report structure is reorganized into three dedicated chapters — a new "Assets & Liabilities Analysis" chapter (per-item asset value tiering: high-value / doubtful-needs-haircut / worthless-or-decaying, with a net-asset quality haircut estimate; three-way liability classification: benign occupation such as customer deposits, supplier payment terms viewed dialectically against receivables to gauge supply-chain bargaining power, and interest-bearing debt directly eroding profits; restricted/pledged asset ratios and net-asset quality), the former "Guarantees & Liabilities Analysis" chapter slims down to "Guarantee Analysis" (liability details move to the new chapter), and together with "Cash Flow Analysis" the three chapters cross-reference each other and feed a combined funds·assets·liabilities·guarantees four-dimension rating with a 0-10 composite overall health score, plus a 10th must-collect item; the analy/chat/Feishu modules share this single implementation. Synced same-day with KGStock-TUI 3.4.1 and KGStock 0.5.4 (user decision: all three projects bump one patch version).
+>
+> **v1.0.9**: analysts 7→8 — a new **Industry Analyst** (cross-industry comparison moved over from fundamentals + industry prosperity / price performance / development / risks / opportunities / outlook, US & international peer mapping and industry-impacting news, domestic/foreign competitor comparison with the company's product & competitive positioning, supply-chain position, moat assessment (technology / products / brand / market etc.); competitor / international-peer claims without live data are qualitative and flagged as unverified); same round: the **outdated northbound-capital content was removed from the Sentiment Analyst**, and **convertible-bond analysis moved from fundamentals to the Sentiment Analyst** (outstanding-CB detection + cash-flow / dilution / price-game three-path analysis; fundamentals must-collect list renumbered, its chapters now cross-reference the sentiment conclusions); **per-request LLM timeout `llm_timeout` 1050→1500** (retries unchanged ×3). The analy/chat/Feishu modules share this single implementation. Synced same-day with KGStock-TUI 3.5.0 and KGStock 0.5.5 (user decision: bump versions and sync kgstock & kgstock-pro). Old checkpoints are incompatible with the new 8-node topology — abandon and re-run old half-finished tasks.
 
 ```bash
 cp .env.example .env
@@ -91,7 +93,7 @@ cp .env.example .env
 |------|------|------|
 | `LLM_PROVIDER` | `openai` | Provider: openai / anthropic / deepseek / minimax / azure / ollama, etc. |
 | `DEEP_THINK_LLM` / `QUICK_THINK_LLM` | — | Deep / quick tier model names |
-| `LLM_TIMEOUT` | `1050` | Per-request timeout (seconds) |
+| `LLM_TIMEOUT` | `1500` | Per-request timeout (seconds; raised from 1050 on 2026-12-26, in lockstep with KGStock-TUI) |
 | `BACKEND_URL` | — | Optional proxy gateway URL |
 
 The Web UI sidebar can also configure connection settings (analy is now single-model, shared with chat/feishu via `~/.kgstock-chat/llm_config.json`), stored locally.
@@ -147,7 +149,7 @@ docker compose run --rm kgstock
 KGStock-Pro/
 ├── kgstock/            # Data layer & multi-agent analysis framework
 │   ├── dataflows/      #   A-share data vendors (direct HTTP/TCP)
-│   ├── agents/         #   7 analysts + debate/risk/decision roles + quality gate
+│   ├── agents/         #   8 analysts + debate/risk/decision roles + quality gate
 │   ├── graph/          #   LangGraph pipeline assembly & execution
 │   └── llm_clients/    #   Multi-provider LLM clients
 ├── kgpro/              # Dedicated entry package for kgstockpro-* commands (isolates import shadowing by same-named editable installs)

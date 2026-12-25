@@ -17,7 +17,7 @@ DEFAULT_CONFIG = {
         if os.environ.get("KGSTOCK_MAX_TOKENS")
         else None
     ),
-    "llm_timeout": 1050,
+    "llm_timeout": 1500,
     "llm_max_retries": 3,
     "llm_retry_delay": 5,
     "role_llms": {},

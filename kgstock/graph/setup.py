@@ -12,7 +12,7 @@ from .conditional_logic import ConditionalLogic
 DEEP_ROLES = frozenset({"research_manager", "portfolio_manager"})
 
 ROLE_KEYS = (
-    "market", "social", "news", "fundamentals", "policy", "institutional", "lockup",
+    "market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup",
     "quality_gate", "bull", "bear", "research_manager", "trader",
     "risk_aggressive", "risk_neutral", "risk_conservative", "portfolio_manager",
 )
@@ -43,7 +43,7 @@ class GraphSetup:
 
     def setup_graph(
         self,
-        selected_analysts=["market", "social", "news", "fundamentals", "policy", "institutional", "lockup"],
+        selected_analysts=["market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup"],
         debate_enabled: bool = True,
         risk_management_enabled: bool = True,
     ):
@@ -80,6 +80,16 @@ class GraphSetup:
             analyst_nodes["fundamentals"] = create_fundamentals_analyst(self.llm_for("fundamentals"))
             delete_nodes["fundamentals"] = create_msg_delete()
             tool_nodes["fundamentals"] = self.tool_nodes["fundamentals"]
+
+        if "industry" in selected_analysts:
+            analyst_nodes["industry"] = create_industry_analyst(self.llm_for("industry"))
+            delete_nodes["industry"] = create_msg_delete()
+            tool_nodes["industry"] = self.tool_nodes["industry"]
+
+        if "industry" in selected_analysts:
+            analyst_nodes["industry"] = create_industry_analyst(self.llm_for("industry"))
+            delete_nodes["industry"] = create_msg_delete()
+            tool_nodes["industry"] = self.tool_nodes["industry"]
 
         if "policy" in selected_analysts:
             analyst_nodes["policy"] = create_policy_analyst(self.llm_for("policy"))

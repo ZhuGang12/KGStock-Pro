@@ -13,6 +13,7 @@ def create_conservative_debator(llm):
         sentiment_report = state["sentiment_report"]
         news_report = state["news_report"]
         fundamentals_report = state["fundamentals_report"]
+        industry_report = state.get("industry_report", "")
         policy_report = state.get("policy_report", "")
         institutional_report = state.get("institutional_report", "")
         lockup_report = state.get("lockup_report", "")
@@ -40,6 +41,7 @@ Market Research Report: {market_research_report}
 Social Media Sentiment Report: {sentiment_report}
 Latest News Report: {news_report}
 Company Fundamentals Report: {fundamentals_report}
+Industry Analysis Report (sector landscape / competitors / supply chain / moat): {industry_report}
 Policy Analysis Report: {policy_report}
 National team / institutional capital report: {institutional_report}
 Lockup Expiry / Insider Reduction Report: {lockup_report}

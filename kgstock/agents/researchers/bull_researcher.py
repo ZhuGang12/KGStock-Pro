@@ -13,6 +13,7 @@ def create_bull_researcher(llm):
         sentiment_report = state["sentiment_report"]
         news_report = state["news_report"]
         fundamentals_report = state["fundamentals_report"]
+        industry_report = state.get("industry_report", "")
         policy_report = state.get("policy_report", "")
         institutional_report = state.get("institutional_report", "")
         lockup_report = state.get("lockup_report", "")
@@ -39,6 +40,7 @@ Market research report: {market_research_report}
 Social media sentiment report: {sentiment_report}
 Latest news report: {news_report}
 Company fundamentals report: {fundamentals_report}
+Industry analysis report (sector landscape / competitors / supply chain / moat): {industry_report}
 Policy analysis report: {policy_report}
 National team / institutional capital report: {institutional_report}
 Lockup expiry / insider reduction report: {lockup_report}

@@ -2,6 +2,8 @@ from .utils.agent_utils import create_msg_delete
 from .utils.agent_states import AgentState, InvestDebateState, RiskDebateState
 
 from .analysts.fundamentals_analyst import create_fundamentals_analyst
+from .analysts.industry_analyst import create_industry_analyst
+from .analysts.industry_analyst import create_industry_analyst
 from .analysts.institutional_analyst import create_institutional_analyst
 from .analysts.lockup_watcher import create_lockup_watcher
 from .analysts.market_analyst import create_market_analyst
@@ -32,6 +34,8 @@ __all__ = [
     "create_bull_researcher",
     "create_research_manager",
     "create_fundamentals_analyst",
+    "create_industry_analyst",
+    "create_industry_analyst",
     "create_institutional_analyst",
     "create_lockup_watcher",
     "create_market_analyst",

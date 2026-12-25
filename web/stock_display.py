@@ -213,6 +213,7 @@ _REPORT_TEXT_KEYS = (
     "sentiment_report",
     "news_report",
     "fundamentals_report",
+    "industry_report",
     "policy_report",
     "institutional_report",
     "lockup_report",

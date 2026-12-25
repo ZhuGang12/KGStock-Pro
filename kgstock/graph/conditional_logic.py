@@ -36,6 +36,20 @@ class ConditionalLogic:
             return "tools_fundamentals"
         return "Msg Clear Fundamentals"
 
+    def should_continue_industry(self, state: AgentState):
+        messages = state["messages"]
+        last_message = messages[-1]
+        if last_message.tool_calls:
+            return "tools_industry"
+        return "Msg Clear Industry"
+
+    def should_continue_industry(self, state: AgentState):
+        messages = state["messages"]
+        last_message = messages[-1]
+        if last_message.tool_calls:
+            return "tools_industry"
+        return "Msg Clear Industry"
+
     def should_continue_policy(self, state: AgentState):
         messages = state["messages"]
         last_message = messages[-1]

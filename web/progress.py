@@ -12,6 +12,7 @@ PIPELINE_STAGES: list[dict[str, str]] = [
     {"id": "social", "name": "情绪分析", "icon": "💬", "report_key": "sentiment_report"},
     {"id": "news", "name": "新闻舆情", "icon": "📰", "report_key": "news_report"},
     {"id": "fundamentals", "name": "基本面", "icon": "📋", "report_key": "fundamentals_report"},
+    {"id": "industry", "name": "行业分析", "icon": "🏭", "report_key": "industry_report"},
     {"id": "policy", "name": "政策分析", "icon": "🏛️", "report_key": "policy_report"},
     {"id": "institutional", "name": "机构资金", "icon": "🏦", "report_key": "institutional_report"},
     {"id": "lockup", "name": "解禁监控", "icon": "🔒", "report_key": "lockup_report"},

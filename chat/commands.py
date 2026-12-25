@@ -29,7 +29,7 @@ _WIN_HELP_ROW = "| `/win [代码或名称]` | 单票价格档预测（40 档，�
 _FULL_HELP_ROW = "| `/full <代码或名称>` | 全面评估：完整 analy 管线+辩论决策，可能超 1 小时（需回复确认） |\n"
 _ANALYST_HELP_ROW = (
     "| 分析师方向分析 | 直接说「技术分析002008」或「分析五粮液」——"
-    "也可指定以下 7 个分析师方向（可回一个/多个/全部）："
+    "也可指定以下 8 个分析师方向（可回一个/多个/全部）："
     + "/".join(display for display, _ in ANALYST_DIRECTIONS.values())
     + " |\n"
 )

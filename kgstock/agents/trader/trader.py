@@ -26,11 +26,14 @@ def create_trader(llm):
         instrument_context = build_instrument_context(company_name)
         investment_plan = state["investment_plan"]
 
+        industry_report = state.get("industry_report", "")
         policy_report = state.get("policy_report", "")
         institutional_report = state.get("institutional_report", "")
         lockup_report = state.get("lockup_report", "")
 
         astock_context_parts = []
+        if industry_report:
+            astock_context_parts.append(f"Industry Analysis Report:\n{industry_report}")
         if policy_report:
             astock_context_parts.append(f"Policy Analysis Report:\n{policy_report}")
         if institutional_report:
@@ -67,7 +70,7 @@ def create_trader(llm):
                 "role": "user",
                 "content": (
                     f"Based on a comprehensive analysis by a team of analysts (including market, "
-                    f"sentiment, news, fundamentals, policy, institutional capital and "
+                    f"sentiment, news, fundamentals, industry, policy, institutional capital and "
                     f"lockup/reduction specialists), here is an investment plan for {company_name}.\n\n"
                     f"{instrument_context}\n\n"
                     f"Proposed Investment Plan:\n{investment_plan}\n\n"

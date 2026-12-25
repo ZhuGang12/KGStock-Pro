@@ -73,7 +73,7 @@ from .signal_processing import SignalProcessor
 from ..llm_clients.factory import _OPENAI_COMPATIBLE
 
 _ANALYST_ROLES = frozenset({
-    "market", "social", "news", "fundamentals", "policy", "institutional", "lockup",
+    "market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup",
 })
 
 _DEBATE_GROUP_ROLES = frozenset({"bull", "bear", "research_manager", "trader"})
@@ -149,7 +149,7 @@ class KGStockGraph:
 
     def __init__(
         self,
-        selected_analysts=["market", "social", "news", "fundamentals", "policy", "institutional", "lockup"],
+        selected_analysts=["market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup"],
         debug=False,
         config: Dict[str, Any] = None,
         callbacks: Optional[List] = None,
@@ -436,10 +436,10 @@ class KGStockGraph:
                     get_news,
                     get_fund_flow,
                     get_margin_trading,
-                    get_northbound_flow,
                     get_ah_shares,
                     get_hot_stocks,
                     get_stock_data,
+                    get_convertible_bonds,
                     get_dragon_tiger_board,
                     get_concept_blocks,
                 ],
@@ -461,13 +461,24 @@ class KGStockGraph:
                     get_cashflow,
                     get_income_statement,
                     get_profit_forecast,
-                    get_industry_comparison,
                     get_top_shareholders,
-                    get_convertible_bonds,
+                    get_news,
                     get_guarantee_details,
                 ],
                 handle_tool_errors=True,
                 wrap_tool_call=make_tool_call_recorder("fundamentals"),
+            ),
+            "industry": ToolNode(
+                [
+                    get_industry_comparison,
+                    get_concept_blocks,
+                    get_fundamentals,
+                    get_stock_data,
+                    get_news,
+                    get_global_news,
+                ],
+                handle_tool_errors=True,
+                wrap_tool_call=make_tool_call_recorder("industry"),
             ),
             "policy": ToolNode(
                 [
@@ -678,6 +689,8 @@ class KGStockGraph:
             "sentiment_report": final_state.get("sentiment_report", ""),
             "news_report": final_state.get("news_report", ""),
             "fundamentals_report": final_state.get("fundamentals_report", ""),
+            "industry_report": final_state.get("industry_report", ""),
+            "industry_report": final_state.get("industry_report", ""),
             "policy_report": final_state.get("policy_report", ""),
             "institutional_report": final_state.get("institutional_report", ""),
             "lockup_report": final_state.get("lockup_report", ""),

@@ -27,6 +27,7 @@ STAGE_LABELS = {
     "social": ("情绪分析", "sentiment_report"),
     "news": ("新闻舆情", "news_report"),
     "fundamentals": ("基本面", "fundamentals_report"),
+    "industry": ("行业分析", "industry_report"),
     "policy": ("政策分析", "policy_report"),
     "institutional": ("机构资金", "institutional_report"),
     "lockup": ("解禁监控", "lockup_report"),

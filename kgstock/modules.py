@@ -10,6 +10,7 @@ ANALYST_MODULES: tuple = (
     "social",
     "news",
     "fundamentals",
+    "industry",
     "policy",
     "institutional",
     "lockup",
