@@ -1218,6 +1218,14 @@ _INDICATOR_DESCRIPTIONS = {
     "close_50_sma": "50 SMA: Medium-term trend indicator.",
     "close_200_sma": "200 SMA: Long-term trend benchmark.",
     "close_10_ema": "10 EMA: Responsive short-term average.",
+    # KG修改 2026-12-26（25日均线规律轮，用户指令；同步自 KGStock-Tui）—— 25日均线规律：
+    # 股价（盘中＝实时价，收盘后＝最近收盘价）在 25 日均线上方且 5 日均线由下向上
+    # 穿过 25 日均线＝买点提示；股价在 25 日均线下方且 5 日均线由上向下穿过＝卖点提示；
+    # 25 日均线斜率＝近期股价升/跌趋势注记（不作信号门槛）。
+    # stockstats 对 close_<N>_sma 动态计算，无需额外接线。
+    # 【撤销】删本两条（市场分析师提示词同轮撤销，见其 KG修改 块）。
+    "close_5_sma": "5 SMA: fast line of the 25-day MA rule (crosses the 25 SMA to time buy/sell points).",
+    "close_25_sma": "25 SMA: baseline of the 25-day MA rule (price above + 5 SMA crossing up = buy point; price below + 5 SMA crossing down = sell point; its slope reads the recent trend).",
     "macd": "MACD: Momentum via EMA differences.",
     "macds": "MACD Signal: EMA smoothing of MACD line.",
     "macdh": "MACD Histogram: Gap between MACD and signal.",
