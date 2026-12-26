@@ -78,6 +78,21 @@ class NormalizedChatOpenAI(ChatOpenAI):
             kwargs["tool_choice"] = None
         return super().with_structured_output(schema, method=method, **kwargs)
 
+    def _convert_chunk_to_generation_chunk(
+        self, chunk, default_chunk_class, base_generation_info
+    ):
+        gen_chunk = super()._convert_chunk_to_generation_chunk(
+            chunk, default_chunk_class, base_generation_info
+        )
+        if gen_chunk is None:
+            return None
+        choices = chunk.get("choices") or chunk.get("chunk", {}).get("choices") or []
+        if choices:
+            reasoning = (choices[0].get("delta") or {}).get("reasoning_content")
+            if reasoning:
+                gen_chunk.message.additional_kwargs["reasoning_content"] = reasoning
+        return gen_chunk
+
 
 def _input_to_messages(input_: Any) -> list:
     if isinstance(input_, list):
@@ -116,21 +131,6 @@ class DeepSeekChatOpenAI(NormalizedChatOpenAI):
             if reasoning is not None:
                 generation.message.additional_kwargs["reasoning_content"] = reasoning
         return chat_result
-
-    def _convert_chunk_to_generation_chunk(
-        self, chunk, default_chunk_class, base_generation_info
-    ):
-        gen_chunk = super()._convert_chunk_to_generation_chunk(
-            chunk, default_chunk_class, base_generation_info
-        )
-        if gen_chunk is None:
-            return None
-        choices = chunk.get("choices") or chunk.get("chunk", {}).get("choices") or []
-        if choices:
-            reasoning = (choices[0].get("delta") or {}).get("reasoning_content")
-            if reasoning:
-                gen_chunk.message.additional_kwargs["reasoning_content"] = reasoning
-        return gen_chunk
 
 class MinimaxChatOpenAI(NormalizedChatOpenAI):
 
@@ -230,9 +230,15 @@ class OpenAIClient(BaseLLMClient):
             llm_kwargs["use_responses_api"] = True
 
         base_url_for_check = llm_kwargs.get("base_url", "") or ""
-        is_opencode_go = "opencode.ai" in base_url_for_check
+        is_opencode_go = (
+            "opencode.ai" in base_url_for_check
+            or self.provider == "openai_compatible"
+        )
         if is_opencode_go:
-            llm_kwargs.setdefault("streaming", True)
+            if "streaming" in self.kwargs:
+                llm_kwargs["streaming"] = self.kwargs["streaming"]
+            else:
+                llm_kwargs.setdefault("streaming", True)
             llm_kwargs.setdefault("stream_usage", True)
 
         is_deepseek_model = "deepseek" in self.model.lower()
