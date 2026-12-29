@@ -16,8 +16,7 @@ current_llm_var: contextvars.ContextVar = contextvars.ContextVar(
 
 ANALYST_DIRECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "market": ("技术分析师", ("技术", "技术分析师", "技术分析")),
-    "social": ("情绪分析师", ("情绪", "情绪分析师", "情绪分析", "舆情")),
-    "news": ("新闻分析师", ("新闻", "新闻分析师", "新闻分析", "消息")),
+    "social": ("新闻舆情与情绪分析师", ("情绪", "情绪分析师", "情绪分析", "舆情", "新闻", "新闻分析师", "新闻分析", "消息")),
     "fundamentals": ("基本面分析师", ("基本面", "基本面分析师", "基本面分析")),
     "industry": ("行业分析师", ("行业", "行业分析师", "行业分析")),
     "policy": ("政策分析师", ("政策", "政策分析师", "政策分析")),
@@ -90,7 +89,6 @@ def _tool_nodes() -> dict:
 _REPORT_KEYS = {
     "market": "market_report",
     "social": "sentiment_report",
-    "news": "news_report",
     "fundamentals": "fundamentals_report",
     "industry": "industry_report",
     "policy": "policy_report",
@@ -109,14 +107,12 @@ def _factories() -> dict:
         from kgstock.agents.analysts.institutional_analyst import create_institutional_analyst
         from kgstock.agents.analysts.lockup_watcher import create_lockup_watcher
         from kgstock.agents.analysts.market_analyst import create_market_analyst
-        from kgstock.agents.analysts.news_analyst import create_news_analyst
         from kgstock.agents.analysts.policy_analyst import create_policy_analyst
         from kgstock.agents.analysts.social_media_analyst import create_social_media_analyst
 
         _FACTORIES_CACHE = {
             "market": create_market_analyst,
             "social": create_social_media_analyst,
-            "news": create_news_analyst,
             "fundamentals": create_fundamentals_analyst,
             "industry": create_industry_analyst,
             "policy": create_policy_analyst,
@@ -170,13 +166,13 @@ def _run_one(role: str, llm, ticker: str, trade_date: str) -> str:
 def run_analysts(
     roles: Annotated[
         str,
-        "分析方向，逗号分隔：market 技术 / social 情绪 / news 新闻 / fundamentals 基本面 / "
+        "分析方向，逗号分隔：market 技术 / social 新闻舆情与情绪 / fundamentals 基本面 / "
         "industry 行业 / policy 政策 / institutional 机构资金 / lockup 解禁；全部传 all",
     ],
     ticker: Annotated[str, "A 股代码（6 位）或中文名，单只"],
     curr_date: Annotated[str, "分析基准日 YYYY-MM-DD，留空=当日（复盘时必传）"] = "",
 ) -> str:
-    """按方向调用 analy 管线的真分析师，对单只 A 股出报告（可 1..8 个方向，串行）。
+    """按方向调用 analy 管线的真分析师，对单只 A 股出报告（可 1..7 个方向，串行）。
 
     每个选中角色在其独立的最小图里调工具完成分析，返回 markdown 分节报告。
     未经质量门控与辩论决策，不构成最终交易建议；结果需全文转述给用户并提示可保存。

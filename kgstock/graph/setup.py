@@ -12,7 +12,7 @@ from .conditional_logic import ConditionalLogic
 DEEP_ROLES = frozenset({"research_manager", "portfolio_manager"})
 
 ROLE_KEYS = (
-    "market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup",
+    "market", "social", "fundamentals", "industry", "policy", "institutional", "lockup",
     "quality_gate", "bull", "bear", "research_manager", "trader",
     "risk_aggressive", "risk_neutral", "risk_conservative", "portfolio_manager",
 )
@@ -43,7 +43,7 @@ class GraphSetup:
 
     def setup_graph(
         self,
-        selected_analysts=["market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup"],
+        selected_analysts=["market", "social", "fundamentals", "industry", "policy", "institutional", "lockup"],
         debate_enabled: bool = True,
         risk_management_enabled: bool = True,
     ):
@@ -70,11 +70,6 @@ class GraphSetup:
             analyst_nodes["social"] = create_social_media_analyst(self.llm_for("social"))
             delete_nodes["social"] = create_msg_delete()
             tool_nodes["social"] = self.tool_nodes["social"]
-
-        if "news" in selected_analysts:
-            analyst_nodes["news"] = create_news_analyst(self.llm_for("news"))
-            delete_nodes["news"] = create_msg_delete()
-            tool_nodes["news"] = self.tool_nodes["news"]
 
         if "fundamentals" in selected_analysts:
             analyst_nodes["fundamentals"] = create_fundamentals_analyst(self.llm_for("fundamentals"))

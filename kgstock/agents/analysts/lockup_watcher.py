@@ -1,6 +1,7 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from kgstock.agents.utils.agent_utils import (
     build_instrument_context,
+    invoke_analyst_llm,
     get_fundamentals,
     get_insider_transactions,
     get_language_instruction,
@@ -83,7 +84,7 @@ def create_lockup_watcher(llm):
         prompt = prompt.partial(instrument_context=instrument_context)
 
         chain = prompt | llm.bind_tools(tools)
-        result = chain.invoke(state["messages"])
+        result = invoke_analyst_llm(chain, state["messages"], "lockup")
 
         report = ""
 

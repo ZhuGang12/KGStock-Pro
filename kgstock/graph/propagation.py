@@ -48,7 +48,6 @@ class Propagator:
             "fundamentals_report": "",
             "industry_report": "",
             "sentiment_report": "",
-            "news_report": "",
             "policy_report": "",
             "institutional_report": "",
             "lockup_report": "",

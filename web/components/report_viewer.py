@@ -32,13 +32,13 @@ def _signal_style(signal: str) -> tuple[str, str]:
 
 _ANALYST_SECTIONS = [
     ("market_report", "📊 技术分析"),
-    ("sentiment_report", "💬 市场情绪"),
-    ("news_report", "📰 新闻舆情"),
+    ("sentiment_report", "💬 新闻舆情与情绪"),
     ("fundamentals_report", "📋 基本面"),
     ("industry_report", "🏭 行业分析"),
     ("policy_report", "🏛️ 政策分析"),
     ("institutional_report", "🏦 机构资金"),
     ("hot_money_report", "游资追踪(旧模块)"),
+    ("news_report", "新闻舆情(旧模块)"),
     ("lockup_report", "🔒 解禁/减持"),
 ]
 

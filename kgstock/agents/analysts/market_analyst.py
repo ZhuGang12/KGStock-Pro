@@ -1,6 +1,7 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from kgstock.agents.utils.agent_utils import (
     build_instrument_context,
+    invoke_analyst_llm,
     get_indicators,
     get_language_instruction,
     get_stock_data_clamped,
@@ -115,7 +116,7 @@ MACD 类：
 
         chain = prompt | llm.bind_tools(tools)
 
-        result = chain.invoke(state["messages"])
+        result = invoke_analyst_llm(chain, state["messages"], "market")
 
         report = ""
 

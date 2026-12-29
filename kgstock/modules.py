@@ -3,12 +3,11 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-DEPRECATED_MODULES: frozenset = frozenset({"hot_money"})
+DEPRECATED_MODULES: frozenset = frozenset({"hot_money", "news"})
 
 ANALYST_MODULES: tuple = (
     "market",
     "social",
-    "news",
     "fundamentals",
     "industry",
     "policy",

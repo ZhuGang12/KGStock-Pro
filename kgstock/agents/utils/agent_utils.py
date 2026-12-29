@@ -1,4 +1,6 @@
-from langchain_core.messages import HumanMessage, RemoveMessage
+import logging
+
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 
 from kgstock.agents.utils.core_stock_tools import (
     get_stock_data,
@@ -65,5 +67,67 @@ def create_msg_delete():
         return {"messages": removal_operations + [placeholder]}
 
     return delete_messages
+
+
+logger = logging.getLogger(__name__)
+
+EMPTY_RESPONSE_REPORT_PREFIX = "[模型退化]"
+
+
+def _content_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+        return "".join(parts)
+    return str(content or "")
+
+
+def _is_degenerate_response(result) -> bool:
+    if getattr(result, "tool_calls", None) or getattr(result, "invalid_tool_calls", None):
+        return False
+    return not _content_text(getattr(result, "content", "")).strip()
+
+
+_DEGENERATE_NUDGE = HumanMessage(
+    content=(
+        "你上一条回复没有任何正文内容，也没有发起工具调用（疑似输出退化）。"
+        "请继续完成任务：需要数据就调用工具；数据已足够就直接输出完整的分析报告正文。"
+        "不要返回空回复。"
+    )
+)
+
+
+def invoke_analyst_llm(chain, messages, role: str):
+    result = chain.invoke(messages)
+    convo = list(messages)
+    retries = 0
+    while _is_degenerate_response(result) and retries < 2:
+        retries += 1
+        meta = getattr(result, "response_metadata", {}) or {}
+        usage = getattr(result, "usage_metadata", {}) or {}
+        logger.warning(
+            "analyst %s: LLM 返回空响应（第 %d 次，finish_reason=%s, usage=%s），重试 %d/2",
+            role, retries, meta.get("finish_reason"), usage, retries,
+        )
+        convo = convo + [result, _DEGENERATE_NUDGE]
+        result = chain.invoke(convo)
+    if _is_degenerate_response(result):
+        logger.error(
+            "analyst %s: LLM 连续 3 次空响应，写占位失败报告继续跑", role,
+        )
+        result = AIMessage(
+            content=(
+                f"{EMPTY_RESPONSE_REPORT_PREFIX} 模型连续 3 次返回空响应（无正文、无工具调用），"
+                f"本模块（{role}）分析失败。本报告为占位失败说明，不含任何分析结论，"
+                "下游辩论/决策不得将本模块视为已完成分析。"
+            )
+        )
+    return result
 
 

@@ -11,7 +11,6 @@ def create_bear_researcher(llm):
 
         market_research_report = state["market_report"]
         sentiment_report = state["sentiment_report"]
-        news_report = state["news_report"]
         fundamentals_report = state["fundamentals_report"]
         industry_report = state.get("industry_report", "")
         policy_report = state.get("policy_report", "")
@@ -38,8 +37,7 @@ General bear points:
 
 Resources available:
 Market research report: {market_research_report}
-Social media sentiment report: {sentiment_report}
-Latest news report: {news_report}
+Social media sentiment report (incl. news sentiment): {sentiment_report}
 Company fundamentals report: {fundamentals_report}
 Industry analysis report (sector landscape / competitors / supply chain / moat): {industry_report}
 Policy analysis report: {policy_report}

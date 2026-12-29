@@ -73,7 +73,7 @@ from .signal_processing import SignalProcessor
 from ..llm_clients.factory import _OPENAI_COMPATIBLE
 
 _ANALYST_ROLES = frozenset({
-    "market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup",
+    "market", "social", "fundamentals", "industry", "policy", "institutional", "lockup",
 })
 
 _DEBATE_GROUP_ROLES = frozenset({"bull", "bear", "research_manager", "trader"})
@@ -149,7 +149,7 @@ class KGStockGraph:
 
     def __init__(
         self,
-        selected_analysts=["market", "social", "news", "fundamentals", "industry", "policy", "institutional", "lockup"],
+        selected_analysts=["market", "social", "fundamentals", "industry", "policy", "institutional", "lockup"],
         debug=False,
         config: Dict[str, Any] = None,
         callbacks: Optional[List] = None,
@@ -441,18 +441,9 @@ class KGStockGraph:
                     get_stock_data,
                     get_convertible_bonds,
                     get_dragon_tiger_board,
-                    get_concept_blocks,
                 ],
                 handle_tool_errors=True,
                 wrap_tool_call=make_tool_call_recorder("social"),
-            ),
-            "news": ToolNode(
-                [
-                    get_news,
-                    get_global_news,
-                ],
-                handle_tool_errors=True,
-                wrap_tool_call=make_tool_call_recorder("news"),
             ),
             "fundamentals": ToolNode(
                 [
@@ -687,7 +678,6 @@ class KGStockGraph:
             "trade_date": final_state.get("trade_date", ""),
             "market_report": final_state.get("market_report", ""),
             "sentiment_report": final_state.get("sentiment_report", ""),
-            "news_report": final_state.get("news_report", ""),
             "fundamentals_report": final_state.get("fundamentals_report", ""),
             "industry_report": final_state.get("industry_report", ""),
             "industry_report": final_state.get("industry_report", ""),

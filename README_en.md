@@ -2,7 +2,7 @@
 
 A multi-agent AI research project for China A-shares, with two modules and three entry points:
 
-- **analy** — deep-analysis report generation (a full pipeline of 8 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstockpro-analy` (Streamlit Web UI)
+- **analy** — deep-analysis report generation (a full pipeline of 7 analysts → bull/bear debate → trader decision → risk-control debate → portfolio-manager final call), entry point `kgstockpro-analy` (Streamlit Web UI)
 - **chat** — conversational stock-screener Agent (chat → LLM calls tools → progressive whole-market filtering/sorting → report export as .md/.pdf), entry point `kgstockpro-chat`, including the `/win` price-band prediction, `/full` comprehensive-evaluation commands and whole-market technical screening (MA bull alignment + recent limit-ups)
 - **Feishu bridge** — send commands from a phone via Feishu (Lark) and receive replies and report files, entry point `kgstockpro-feishu`
 
@@ -12,7 +12,8 @@ A multi-agent AI research project for China A-shares, with two modules and three
 
 ### analy deep analysis
 
-- **8 analysts → debate-decision pipeline**: market (technical) / sentiment / news / fundamentals + A-share specialists (industry, policy, institutional capital, lock-up expiry monitor); then bull vs bear debate → trader decision → three-way risk debate → portfolio-manager final call. The Web UI sidebar groups modules for selection by group (Industry Analyst added in v1.0.9, 2026-12-26)
+- **7 analysts → debate-decision pipeline**: market (technical) / news-sentiment / fundamentals + A-share specialists (industry, policy, institutional capital, lock-up expiry monitor); then bull vs bear debate → trader decision → three-way risk debate → portfolio-manager final call. The Web UI sidebar groups modules for selection by group (2026-12-30: the News Analyst merged into the Sentiment Analyst, renamed "News & Sentiment Analyst"; the same round deduplicated topics by single ownership: price/volume facts → Market, industry/concept membership → Industry, major-shareholder holding-change details → Lock-up, the fundamentals holding-change risk item now cites the Lock-up report, industry supply-chain bargaining power cites the fundamentals net-occupation figure; old checkpoints are incompatible with the new 7-node topology — unfinished old runs must be restarted)
+- **Empty-response retry guard for analysts**: when an analyst LLM returns a degenerate response (blank body and no tool calls), the call is retried with a reminder (up to 2 retries, 3 attempts total); if still empty, a "[model degradation]" placeholder failure report is written and the pipeline continues — stages no longer hang forever
 - **Data-quality gate**: every analyst report passes hard checks plus an LLM review; gaps are surfaced as warnings in the report header
 - **Historical replay**: pass a past date to re-run analysis; the data layer truncates point-in-time data to avoid lookahead bias
 - **Decision performance stats**: `kgstockpro performance` computes settled-decision metrics (e.g. direction accuracy) with zero LLM calls
@@ -28,7 +29,7 @@ A multi-agent AI research project for China A-shares, with two modules and three
 - **Per-stock deep detail**: concept blocks, lock-up expiry details, fundamentals, etc. by ticker
 - **`/win` price-band prediction**: a 40-band equal-width probability distribution of the next session's closing price for one A-share (limit-down → limit-up; an approximate statistical model)
 - **`/full` comprehensive evaluation**: run the entire analy pipeline + debate decision from one command (requires confirmation, may take over an hour)
-- **Analyst-direction analysis**: say e.g. "technical analysis 002008" to reuse the real analy analysts by direction
+- **Analyst-direction analysis**: say e.g. "technical analysis 002008" to reuse the real analy analysts by direction (7 directions: technical / news-sentiment / fundamentals / industry / policy / institutional / lock-up; the "news" and "sentiment" aliases route to the News & Sentiment Analyst)
 - **Local file tools**: list/search/read/write/edit (write and edit are restricted to the project directory)
 - **Report export** .md / .pdf; sessions auto-archive and `/continue` resumes interrupted turns
 
@@ -92,6 +93,8 @@ Copy `.env.example` to `.env` and set the API key of your provider (OpenAI / Ant
 > **v1.0.12**: **7 mandatory indicators for the Market Analyst (indicator-unification round)** — close_5_sma, close_25_sma, vwma, boll, boll_ub, boll_lb and atr must all be fetched in every analysis (identical indicator set across stocks/dates for horizontal comparison; previously the model picked freely, so ATR/VWMA etc. varied run to run); the 200-day SMA stays optional (may be skipped for recent IPOs with insufficient history); the remaining candidates (50-day SMA / 10-day EMA / MACD trio / RSI) are chosen per stock to fill up to the unchanged cap of 8; must-collect item 8 added (current value and signal reading for each of the 7 mandatory indicators — none may be omitted). Synced same-day with KGStock-TUI 3.5.5 and KGStock 0.5.8 (user decision: always select the same set for comparability, 200SMA optional, boll*/atr all important; sync all three repos + version bump, commit+push).
 >
 > **v1.0.13**: **Argument fallback for the top-shareholders tool** — when `get_top_shareholders` receives an empty/placeholder/malformed ticker (real-world bad arguments from flash-class models: `ticker=""`, `ticker="x"`), it now auto-backfills the current analysis target code (injected from graph state, invisible to the model; HK/US tickers are still explicitly rejected, never silently swapped); `periods<=0` falls back to the default of 4 periods (previously clamped to 1, starving the institutional analyst's period-by-period national-team matching); after a repaired call fetches data successfully, the stale "tool returned failure" missing-data task left by the bad call is auto-resolved, so the report viewer no longer keeps a permanent error entry. Synced same-day with KGStock-TUI 3.6.5 and KGStock 0.5.9 (user decision: sync kgstock-tui/kgstock-pro, bump minor version in all 3 projects, commit/push).
+>
+> **v1.0.14**: **the News Analyst merged into the Sentiment Analyst + an empty-response retry guard for analysts** — (1) the News Analyst is removed and the Sentiment Analyst is renamed the "**News & Sentiment Analyst**", inheriting news bullish/bearish classification with impact ratings, a key-event timeline (at least 3 entries), the risk-event checklist and source weighting (CLS > Xinhua mainline > portals > forums); macro news flashes remain owned solely by the Policy Analyst — analysts 8 → **7**. (2) **Topics deduplicated by single ownership in the same round**: price/volume facts → Market; industry/concept membership and gains → Industry (`get_concept_blocks` moved from Sentiment); major-shareholder/institution holding-change details → Lock-up; the fundamentals holding-change risk item now cites the Lock-up report; industry supply-chain bargaining power cites the fundamentals net-occupation figure. (3) **Empty-response retry guard**: a degenerate analyst response (blank body and no tool calls) is retried with a reminder up to 2 times; once exhausted, a "[model degradation]" placeholder failure report is written and the pipeline keeps running (root cause: a local GGUF model returned only 10 reasoning tokens with an empty body and no tool calls, and the old code treated the empty string as a report, so the stage never finished). Synced same-day with KGStock-TUI 3.6.6 and KGStock 0.5.10 (user decision: "3 projects, version bump, commit/push"). **This repo has no pledge module, so the deduplication only cites the Lock-up monitor. Old checkpoints are incompatible with the new 7-node topology — unfinished runs must be restarted.**
 
 ```bash
 cp .env.example .env
@@ -157,7 +160,7 @@ docker compose run --rm kgstock
 KGStock-Pro/
 ├── kgstock/            # Data layer & multi-agent analysis framework
 │   ├── dataflows/      #   A-share data vendors (direct HTTP/TCP)
-│   ├── agents/         #   8 analysts + debate/risk/decision roles + quality gate
+│   ├── agents/         #   7 analysts + debate/risk/decision roles + quality gate
 │   ├── graph/          #   LangGraph pipeline assembly & execution
 │   └── llm_clients/    #   Multi-provider LLM clients
 ├── kgpro/              # Dedicated entry package for kgstockpro-* commands (isolates import shadowing by same-named editable installs)

@@ -3,7 +3,6 @@ from typing import Annotated
 REPORT_FIELDS = {
     "market": "market_report",
     "social": "sentiment_report",
-    "news": "news_report",
     "fundamentals": "fundamentals_report",
     "industry": "industry_report",
     "policy": "policy_report",
@@ -13,8 +12,7 @@ REPORT_FIELDS = {
 
 ANALYST_NAMES = {
     "market": "技术分析师",
-    "social": "情绪分析师",
-    "news": "新闻分析师",
+    "social": "新闻舆情与情绪分析师",
     "fundamentals": "基本面分析师",
     "industry": "行业分析师",
     "policy": "政策分析师",

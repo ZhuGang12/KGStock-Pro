@@ -11,7 +11,6 @@ def create_aggressive_debator(llm):
 
         market_research_report = state["market_report"]
         sentiment_report = state["sentiment_report"]
-        news_report = state["news_report"]
         fundamentals_report = state["fundamentals_report"]
         industry_report = state.get("industry_report", "")
         policy_report = state.get("policy_report", "")
@@ -37,8 +36,7 @@ Here is the trader's decision:
 Challenge the conservative and neutral stances. Demonstrate why their caution risks missing the opportunity. Use these data sources:
 
 Market Research Report: {market_research_report}
-Social Media Sentiment Report: {sentiment_report}
-Latest News Report: {news_report}
+Social Media Sentiment Report (incl. news sentiment): {sentiment_report}
 Company Fundamentals Report: {fundamentals_report}
 Industry Analysis Report (sector landscape / competitors / supply chain / moat): {industry_report}
 Policy Analysis Report: {policy_report}

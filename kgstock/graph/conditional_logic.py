@@ -22,13 +22,6 @@ class ConditionalLogic:
             return "tools_social"
         return "Msg Clear Social"
 
-    def should_continue_news(self, state: AgentState):
-        messages = state["messages"]
-        last_message = messages[-1]
-        if last_message.tool_calls:
-            return "tools_news"
-        return "Msg Clear News"
-
     def should_continue_fundamentals(self, state: AgentState):
         messages = state["messages"]
         last_message = messages[-1]

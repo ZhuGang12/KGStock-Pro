@@ -48,12 +48,8 @@ class AgentState(MessagesState):
     sender: Annotated[str, "Agent that sent this message"]
 
     market_report: Annotated[str, "Report from the Market Analyst"]
-    sentiment_report: Annotated[str, "Report from the Social Media Analyst"]
-    news_report: Annotated[
-        str, "Report from the News Researcher of current world affairs"
-    ]
+    sentiment_report: Annotated[str, "Report from the Social Media Analyst (incl. news sentiment)"]
     fundamentals_report: Annotated[str, "Report from the Fundamentals Researcher"]
-    industry_report: Annotated[str, "Report from the Industry Analyst (A-stock specific)"]
     industry_report: Annotated[str, "Report from the Industry Analyst (A-stock specific)"]
     policy_report: Annotated[str, "Report from the Policy Analyst (A-stock specific)"]
     institutional_report: Annotated[str, "Report from the National Team / Institutional Capital Analyst (A-stock specific)"]

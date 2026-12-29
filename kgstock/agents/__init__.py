@@ -7,7 +7,6 @@ from .analysts.industry_analyst import create_industry_analyst
 from .analysts.institutional_analyst import create_institutional_analyst
 from .analysts.lockup_watcher import create_lockup_watcher
 from .analysts.market_analyst import create_market_analyst
-from .analysts.news_analyst import create_news_analyst
 from .analysts.policy_analyst import create_policy_analyst
 from .analysts.social_media_analyst import create_social_media_analyst
 
@@ -40,7 +39,6 @@ __all__ = [
     "create_lockup_watcher",
     "create_market_analyst",
     "create_neutral_debator",
-    "create_news_analyst",
     "create_aggressive_debator",
     "create_policy_analyst",
     "create_quality_gate",

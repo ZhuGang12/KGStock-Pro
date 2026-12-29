@@ -24,8 +24,7 @@ _INDEX_CACHE: dict[Path, tuple[tuple[int, int] | None, list[dict[str, Any]]]] = 
 
 STAGE_LABELS = {
     "market": ("技术分析", "market_report"),
-    "social": ("情绪分析", "sentiment_report"),
-    "news": ("新闻舆情", "news_report"),
+    "social": ("新闻舆情与情绪", "sentiment_report"),
     "fundamentals": ("基本面", "fundamentals_report"),
     "industry": ("行业分析", "industry_report"),
     "policy": ("政策分析", "policy_report"),

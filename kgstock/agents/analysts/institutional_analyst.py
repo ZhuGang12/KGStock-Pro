@@ -1,6 +1,7 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from kgstock.agents.utils.agent_utils import (
     build_instrument_context,
+    invoke_analyst_llm,
     get_language_instruction,
     get_news,
     get_global_news,
@@ -76,7 +77,7 @@ def create_institutional_analyst(llm):
         prompt = prompt.partial(instrument_context=instrument_context)
 
         chain = prompt | llm.bind_tools(tools)
-        result = chain.invoke(state["messages"])
+        result = invoke_analyst_llm(chain, state["messages"], "institutional")
 
         report = ""
 
