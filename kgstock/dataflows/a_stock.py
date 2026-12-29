@@ -3637,6 +3637,12 @@ def get_top_shareholders(
     periods: int = 4,
 ) -> str:
     code = _normalize_ticker(ticker)
+    try:
+        periods = int(periods)
+    except (TypeError, ValueError):
+        periods = 4
+    if periods <= 0:
+        periods = 4
     historical = curr_date is not None and _is_historical(curr_date)
     lines = [f"# 前十大股东名册 | {code} | 截至 {curr_date or '今日'}"]
 
@@ -3715,7 +3721,7 @@ def get_top_shareholders(
                 periods_seen.append(end)
             by_period[end].append(r)
         periods_seen.sort(reverse=True)
-        shown_periods = periods_seen[: max(1, int(periods))]
+        shown_periods = periods_seen[:periods]
         lines.append(f"\n## {title}")
         if not shown_periods:
             lines.append("（无可披露期数据）")

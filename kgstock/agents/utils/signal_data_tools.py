@@ -1,6 +1,13 @@
+import contextvars
+
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 from typing import Annotated
 from kgstock.dataflows.interface import route_to_vendor
+
+current_stage_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "kgstock_tool_stage", default=""
+)
 
 
 @tool
@@ -176,6 +183,7 @@ def get_top_shareholders(
     ticker: Annotated[str, "A-stock code (e.g. 600519)"],
     curr_date: Annotated[str, "Analysis date YYYY-MM-DD; pass the trade date when replaying history"] = None,
     periods: Annotated[int, "Number of report periods to return (default 4)"] = 4,
+    state: Annotated[dict, InjectedState] = None,
 ) -> str:
     """
     Retrieve top-10 shareholders and top-10 free-float shareholders rosters (东财数据中心 F10).
@@ -189,7 +197,73 @@ def get_top_shareholders(
     Returns:
         str: Shareholder rosters grouped by report period
     """
-    return route_to_vendor("get_top_shareholders", ticker, curr_date, periods)
+    from kgstock.dataflows.a_stock import _normalize_ticker
+
+    raw_ticker = ticker
+    code = str(ticker or "").strip()
+    repaired = False
+    try:
+        code = _normalize_ticker(code)
+    except ValueError:
+        fallback = str((state or {}).get("company_of_interest", "")).strip()
+        if fallback and not _looks_like_non_a_share(code):
+            try:
+                code = _normalize_ticker(fallback)
+            except ValueError:
+                pass
+            else:
+                repaired = True
+        if not repaired:
+            return (
+                f"Invalid ticker for `get_top_shareholders`: {ticker!r}. "
+                "Pass the 6-digit A-stock code of the analysis target (e.g. 600519)."
+            )
+    n_periods = _coerce_periods(periods)
+    out = route_to_vendor("get_top_shareholders", code, curr_date, n_periods)
+    if repaired or n_periods != periods:
+        _resolve_bad_args_task(state, current_stage_var.get(), raw_ticker, curr_date, periods, out)
+    return out
+
+
+def _looks_like_non_a_share(raw: str) -> bool:
+    s = raw.strip().upper()
+    if s.endswith(".HK"):
+        return True
+    if s.isdigit() and len(s) in (4, 5):
+        return True
+    return len(s) >= 2 and s.isalpha()
+
+
+def _coerce_periods(periods) -> int:
+    try:
+        n = int(periods)
+    except (TypeError, ValueError):
+        return 4
+    return n if n > 0 else 4
+
+
+def _resolve_bad_args_task(state, stage: str, ticker: str, curr_date, periods, content: str) -> None:
+    from kgstock.dataflows import missing_data
+
+    state = state or {}
+    target = str(state.get("company_of_interest", "")).strip().upper()
+    trade_date = str(state.get("trade_date", "")).strip()
+    if not target or not trade_date:
+        return
+    text = str(content or "")
+    if not text or missing_data._diagnose_result(text, status="success") is not None:
+        return
+    try:
+        missing_data.record_tool_result(
+            ticker=target,
+            trade_date=trade_date,
+            stage=stage,
+            tool_name="get_top_shareholders",
+            args={"ticker": ticker, "curr_date": curr_date, "periods": periods},
+            content=text,
+        )
+    except Exception:
+        pass
 
 
 @tool

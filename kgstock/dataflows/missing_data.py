@@ -396,7 +396,13 @@ def make_tool_call_recorder(stage: str):
                 status="success",
             )
 
-        response = execute(request)
+        from kgstock.agents.utils.signal_data_tools import current_stage_var
+
+        token = current_stage_var.set(stage)
+        try:
+            response = execute(request)
+        finally:
+            current_stage_var.reset(token)
         try:
             for item in response if isinstance(response, list) else [response]:
                 record_tool_result(
